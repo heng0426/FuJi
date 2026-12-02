@@ -1,5 +1,6 @@
 package com.xiaofu.daily.ui.editor
 
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -71,6 +72,8 @@ import com.xiaofu.daily.ui.components.BigNumberField
 import com.xiaofu.daily.ui.components.CustomTagDialog
 import com.xiaofu.daily.ui.components.DateOnlyPickerDialog
 import com.xiaofu.daily.ui.components.DateTimePickerDialog
+import com.xiaofu.daily.ui.components.LocalPhotoViewerHost
+import com.xiaofu.daily.ui.components.ViewerPhoto
 import com.xiaofu.daily.ui.components.FormLabel
 import com.xiaofu.daily.ui.components.NoteFieldBox
 import com.xiaofu.daily.ui.components.PickerRow
@@ -478,6 +481,9 @@ fun VaccineEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: 
 
 // ===================== 异常 =====================
 
+/** 每条记录的照片上限：与详情页缩略图、预览共用同一取值 */
+private const val MAX_PHOTOS = 9
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AnomalyEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Long? = null, onBack: () -> Unit) {
@@ -509,11 +515,26 @@ fun AnomalyEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: 
         existingPhotos = record?.let { vm.photoNames(it.id) } ?: emptyList()
     }
 
-    val remaining = (3 - existingPhotos.size - newUris.size).coerceAtLeast(0)
+    val viewerHost = LocalPhotoViewerHost.current
+    val context = LocalContext.current
+    // 点击缩略图全屏预览：已有照片直接映射，新选的照片先落成缓存文件
+    val openPhotoPreview: (Int) -> Unit = { index ->
+        scope.launch {
+            val files = buildList {
+                existingPhotos.forEach { name -> vm.photoFile(name)?.let { add(it) } }
+                newUris.forEach { uri -> previewFileOf(context, uri)?.let { add(it) } }
+            }
+            if (files.isNotEmpty()) {
+                viewerHost?.show(files.map { ViewerPhoto(it) }, index.coerceIn(0, files.lastIndex))
+            }
+        }
+    }
+
+    val remaining = (MAX_PHOTOS - existingPhotos.size - newUris.size).coerceAtLeast(0)
     val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 3),
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = MAX_PHOTOS),
     ) { picked ->
-        newUris = (newUris + picked).take(3 - existingPhotos.size)
+        newUris = (newUris + picked).take(MAX_PHOTOS - existingPhotos.size)
     }
 
     EditorScaffold(
@@ -568,17 +589,27 @@ fun AnomalyEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: 
             onSelect = { index -> severityIndex = if (severityIndex == index) -1 else index },
         )
         PickerRow("时间", Fmt.detailTime(occurredAt)) { showPicker = true }
-        FormLabel("照片", badge = "最多 3 张", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            existingPhotos.forEach { fileName ->
-                PhotoTile(file = vm.photoFile(fileName), onRemove = {
-                    existingPhotos = existingPhotos - fileName
-                })
+        FormLabel("照片", badge = "最多 9 张", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            existingPhotos.forEachIndexed { index, fileName ->
+                PhotoTile(
+                    file = vm.photoFile(fileName),
+                    onRemove = { existingPhotos = existingPhotos - fileName },
+                    onClick = { openPhotoPreview(index) },
+                )
             }
-            newUris.forEach { uri ->
-                PhotoTile(uri = uri, onRemove = { newUris = newUris - uri })
+            newUris.forEachIndexed { index, uri ->
+                PhotoTile(
+                    uri = uri,
+                    onRemove = { newUris = newUris - uri },
+                    onClick = { openPhotoPreview(existingPhotos.size + index) },
+                )
             }
-            repeat((3 - existingPhotos.size - newUris.size).coerceAtLeast(0)) {
+            repeat((MAX_PHOTOS - existingPhotos.size - newUris.size).coerceAtLeast(0)) {
                 AddPhotoTile {
                     if (remaining > 0) {
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -643,6 +674,7 @@ fun AnomalyEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VetEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Long? = null, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -660,11 +692,26 @@ fun VetEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Long
         existingPhotos = record?.let { vm.photoNames(it.id) } ?: emptyList()
     }
 
-    val remaining = (3 - existingPhotos.size - newUris.size).coerceAtLeast(0)
+    val viewerHost = LocalPhotoViewerHost.current
+    val context = LocalContext.current
+    // 点击缩略图全屏预览：已有照片直接映射，新选的照片先落成缓存文件
+    val openPhotoPreview: (Int) -> Unit = { index ->
+        scope.launch {
+            val files = buildList {
+                existingPhotos.forEach { name -> vm.photoFile(name)?.let { add(it) } }
+                newUris.forEach { uri -> previewFileOf(context, uri)?.let { add(it) } }
+            }
+            if (files.isNotEmpty()) {
+                viewerHost?.show(files.map { ViewerPhoto(it) }, index.coerceIn(0, files.lastIndex))
+            }
+        }
+    }
+
+    val remaining = (MAX_PHOTOS - existingPhotos.size - newUris.size).coerceAtLeast(0)
     val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 3),
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = MAX_PHOTOS),
     ) { picked ->
-        newUris = (newUris + picked).take(3 - existingPhotos.size)
+        newUris = (newUris + picked).take(MAX_PHOTOS - existingPhotos.size)
     }
 
     EditorScaffold(
@@ -716,17 +763,27 @@ fun VetEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Long
             placeholder = "0",
         )
         PickerRow("时间", Fmt.detailTime(occurredAt)) { showPicker = true }
-        FormLabel("照片", badge = "最多 3 张", badgeColor = optional)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            existingPhotos.forEach { fileName ->
-                PhotoTile(file = vm.photoFile(fileName), onRemove = {
-                    existingPhotos = existingPhotos - fileName
-                })
+        FormLabel("照片", badge = "最多 9 张", badgeColor = optional)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            existingPhotos.forEachIndexed { index, fileName ->
+                PhotoTile(
+                    file = vm.photoFile(fileName),
+                    onRemove = { existingPhotos = existingPhotos - fileName },
+                    onClick = { openPhotoPreview(index) },
+                )
             }
-            newUris.forEach { uri ->
-                PhotoTile(uri = uri, onRemove = { newUris = newUris - uri })
+            newUris.forEachIndexed { index, uri ->
+                PhotoTile(
+                    uri = uri,
+                    onRemove = { newUris = newUris - uri },
+                    onClick = { openPhotoPreview(existingPhotos.size + index) },
+                )
             }
-            repeat((3 - existingPhotos.size - newUris.size).coerceAtLeast(0)) {
+            repeat((MAX_PHOTOS - existingPhotos.size - newUris.size).coerceAtLeast(0)) {
                 AddPhotoTile {
                     if (remaining > 0) {
                         picker.launch(
@@ -753,8 +810,27 @@ fun VetEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Long
     }
 }
 
+/** 把待保存的 Uri 落成缓存文件，好复用只接受 File 的全屏预览 */
+private suspend fun previewFileOf(context: Context, uri: Uri): File? = withContext(Dispatchers.IO) {
+    runCatching {
+        val dir = File(context.cacheDir, "photo_preview").apply { mkdirs() }
+        val file = File(dir, "p_${uri.toString().hashCode()}.jpg")
+        if (!file.isFile || file.length() == 0L) {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                file.outputStream().use { output -> input.copyTo(output) }
+            } ?: return@runCatching null
+        }
+        file
+    }.getOrNull()
+}
+
 @Composable
-private fun PhotoTile(file: File? = null, uri: Uri? = null, onRemove: () -> Unit) {
+private fun PhotoTile(
+    file: File? = null,
+    uri: Uri? = null,
+    onRemove: () -> Unit,
+    onClick: (() -> Unit)? = null,
+) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val bitmap by produceState<ImageBitmap?>(initialValue = null, file?.path, uri) {
@@ -777,7 +853,8 @@ private fun PhotoTile(file: File? = null, uri: Uri? = null, onRemove: () -> Unit
             .size(72.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(cs.surfaceVariant)
-            .border(1.dp, cs.outline, RoundedCornerShape(14.dp)),
+            .border(1.dp, cs.outline, RoundedCornerShape(14.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
         if (bitmap != null) {
             Image(bitmap!!, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

@@ -863,6 +863,7 @@ private fun DetailRow(label: String, value: String, multiline: Boolean = false) 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecordPhotoStrip(photos: List<File>, onPhotoClick: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
@@ -876,11 +877,12 @@ private fun RecordPhotoStrip(photos: List<File>, onPhotoClick: (Int) -> Unit) {
             modifier = Modifier.padding(top = 4.dp),
         )
     } else {
-        Row(
-            Modifier.fillMaxWidth().padding(top = 8.dp),
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            photos.take(3).forEachIndexed { index, file ->
+            photos.forEachIndexed { index, file ->
                 RecordThumb(file) { onPhotoClick(index) }
             }
         }

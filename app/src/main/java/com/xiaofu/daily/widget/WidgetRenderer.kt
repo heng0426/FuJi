@@ -35,8 +35,27 @@ object WidgetRenderer {
         bindHeader(rv, context, kind, snapshot, state, p)
         bindIdle(rv, context, widgetId, kind, snapshot, state, p)
         bindEdit(rv, context, widgetId, kind, state, p)
+        bindFontScale(rv, context, kind)
         return rv
     }
+
+    /**
+     * 系统字体放大时，腾出纵向空间：
+     * 组件高度由桌面格子固定，字号跟着系统走，放大到一定比例后隐藏次要行（上次 / 今日主粮），
+     * 保证主数字与操作区不被挤压、文字不重叠。
+     */
+    private fun bindFontScale(rv: RemoteViews, context: Context, kind: WidgetKind) {
+        val scale = context.resources.configuration.fontScale
+        val compact = scale > COMPACT_FONT_SCALE
+        val target = when (kind) {
+            WidgetKind.COMBINED -> R.id.food_line
+            WidgetKind.WATER, WidgetKind.FEED -> R.id.sub_line
+        }
+        rv.setViewVisibility(target, if (compact) View.GONE else View.VISIBLE)
+    }
+
+    /** 超过该字体缩放比例后按「紧凑」布局渲染 */
+    private const val COMPACT_FONT_SCALE = 1.15f
 
     // ---------- 头部 ----------
 

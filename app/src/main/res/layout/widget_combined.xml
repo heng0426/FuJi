@@ -16,7 +16,8 @@
         <!-- 头部：宠物名 / 记录反馈 -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="16dp"
+            android:layout_height="wrap_content"
+            android:minHeight="16dp"
             android:baselineAligned="false"
             android:gravity="center_vertical"
             android:orientation="horizontal">
@@ -108,6 +109,11 @@
                         android:id="@+id/water_total"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:maxWidth="80dp"
+                        android:autoSizeMaxTextSize="48sp"
+                        android:autoSizeMinTextSize="22sp"
+                        android:autoSizeStepGranularity="1sp"
+                        android:autoSizeTextType="uniform"
                         android:fontFeatureSettings="tnum"
                         android:includeFontPadding="false"
                         android:maxLines="1"
@@ -242,7 +248,8 @@
         <TextView
             android:id="@+id/edit_title"
             android:layout_width="match_parent"
-            android:layout_height="16dp"
+            android:layout_height="wrap_content"
+            android:minHeight="16dp"
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
@@ -275,8 +282,10 @@
 
                     <TextView
                         android:id="@+id/step_down"
-                        android:layout_width="47dp"
-                        android:layout_height="47dp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="47dp"
+                        android:minHeight="47dp"
                         android:background="@drawable/widget_outline_light"
                         android:clickable="true"
                         android:contentDescription="减少"
@@ -323,8 +332,10 @@
 
                     <TextView
                         android:id="@+id/step_plus"
-                        android:layout_width="47dp"
-                        android:layout_height="47dp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="47dp"
+                        android:minHeight="47dp"
                         android:background="@drawable/widget_outline_light"
                         android:clickable="true"
                         android:contentDescription="增加"
@@ -348,8 +359,10 @@
 
                     <TextView
                         android:id="@+id/gram_down"
-                        android:layout_width="47dp"
-                        android:layout_height="47dp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="47dp"
+                        android:minHeight="47dp"
                         android:background="@drawable/widget_outline_light"
                         android:clickable="true"
                         android:contentDescription="减少每份克数"
@@ -396,8 +409,10 @@
 
                     <TextView
                         android:id="@+id/gram_up"
-                        android:layout_width="47dp"
-                        android:layout_height="47dp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minWidth="47dp"
+                        android:minHeight="47dp"
                         android:background="@drawable/widget_outline_light"
                         android:clickable="true"
                         android:contentDescription="增加每份克数"
@@ -421,7 +436,8 @@
                 <TextView
                     android:id="@+id/edit_cancel"
                     android:layout_width="match_parent"
-                    android:layout_height="47dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="47dp"
                     android:background="@drawable/widget_outline_light"
                     android:clickable="true"
                     android:contentDescription="@string/widget_cancel"
@@ -436,7 +452,8 @@
                 <TextView
                     android:id="@+id/edit_ok"
                     android:layout_width="match_parent"
-                    android:layout_height="47dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="47dp"
                     android:layout_marginTop="6dp"
                     android:background="@drawable/widget_primary_light"
                     android:clickable="true"

@@ -14,7 +14,8 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="18dp"
+            android:layout_height="wrap_content"
+            android:minHeight="18dp"
             android:baselineAligned="false"
             android:gravity="center_vertical"
             android:orientation="horizontal">
@@ -84,6 +85,11 @@
                             android:id="@+id/water_total"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:maxWidth="64dp"
+                            android:autoSizeMaxTextSize="42sp"
+                            android:autoSizeMinTextSize="20sp"
+                            android:autoSizeStepGranularity="1sp"
+                            android:autoSizeTextType="uniform"
                             android:fontFeatureSettings="tnum"
                             android:includeFontPadding="false"
                             android:maxLines="1"
@@ -121,7 +127,8 @@
                 <LinearLayout
                     android:id="@+id/water_cta"
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                     android:background="@drawable/widget_water_light"
                     android:clickable="true"
                     android:focusable="true"
@@ -173,8 +180,10 @@
 
                         <TextView
                             android:id="@+id/step_down"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="36dp"
+                            android:minHeight="36dp"
                             android:background="@drawable/widget_outline_light"
                             android:clickable="true"
                             android:contentDescription="减少"
@@ -221,8 +230,10 @@
 
                         <TextView
                             android:id="@+id/step_plus"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="36dp"
+                            android:minHeight="36dp"
                             android:background="@drawable/widget_outline_light"
                             android:clickable="true"
                             android:contentDescription="增加"
@@ -250,14 +261,16 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="36dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="36dp"
                     android:baselineAligned="false"
                     android:orientation="horizontal">
 
                     <TextView
                         android:id="@+id/edit_cancel"
                         android:layout_width="0dp"
-                        android:layout_height="36dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="36dp"
                         android:layout_weight="1"
                         android:background="@drawable/widget_outline_light"
                         android:clickable="true"

@@ -1,5 +1,6 @@
 package com.xiaofu.daily.data.backup
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -102,7 +103,7 @@ class BackupManager(
 
         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.CHINA).format(Date())
         val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, "小福日常-升级前备份-$stamp.zip")
+            put(MediaStore.Downloads.DISPLAY_NAME, "$UPGRADE_BACKUP_PREFIX$stamp.zip")
             put(MediaStore.Downloads.MIME_TYPE, "application/zip")
             put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/小福日常")
             put(MediaStore.Downloads.IS_PENDING, 1)
@@ -120,10 +121,64 @@ class BackupManager(
                 null,
                 null,
             )
+            // 升级前备份只留最近几份，避免每升一个版本就在下载目录多一个 zip
+            pruneUpgradeBackups()
             uri
         } catch (t: Throwable) {
             runCatching { resolver.delete(uri, null, null) }
             null
+        }
+    }
+
+    /**
+     * 清理「下载/小福日常」里较旧的升级前备份，只保留最近 [UPGRADE_BACKUP_KEEP] 份。
+     *
+     * 文件名内含 `yyyyMMdd-HHmm` 时间戳，按名称倒序即为新到旧，不需要读文件时间。
+     * 仅处理本应用创建的文件（DISPLAY_NAME 前缀限定），且只处理本机制启用之后产生的文件：
+     * 首次运行记录一个起点时间并跳过清理，历史上堆积的备份保持原样，不做一次性删除。
+     * 删除失败不影响升级流程。
+     */
+    private fun pruneUpgradeBackups() {
+        runCatching {
+            val prefs = context.getSharedPreferences(FLAGS_PREFS, Context.MODE_PRIVATE)
+            val since = prefs.getLong(KEY_PRUNE_SINCE, 0L)
+            if (since == 0L) {
+                prefs.edit().putLong(KEY_PRUNE_SINCE, System.currentTimeMillis()).apply()
+                return@runCatching
+            }
+
+            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            val projection = arrayOf(
+                MediaStore.Downloads._ID,
+                MediaStore.Downloads.DISPLAY_NAME,
+                MediaStore.Downloads.DATE_ADDED,
+            )
+            val selection = "${MediaStore.Downloads.DISPLAY_NAME} LIKE ?"
+            val args = arrayOf("$UPGRADE_BACKUP_PREFIX%")
+
+            val items = mutableListOf<Pair<Long, String>>()
+            context.contentResolver.query(collection, projection, selection, args, null)?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    // DATE_ADDED 为秒；早于起点的文件属于历史存量，不参与清理
+                    val addedMs = cursor.getLong(2) * 1000L
+                    if (addedMs >= since) {
+                        items += cursor.getLong(0) to (cursor.getString(1) ?: "")
+                    }
+                }
+            }
+            if (items.size <= UPGRADE_BACKUP_KEEP) return@runCatching
+
+            items.sortedByDescending { (_, name) -> name }
+                .drop(UPGRADE_BACKUP_KEEP)
+                .forEach { (id, _) ->
+                    runCatching {
+                        context.contentResolver.delete(
+                            ContentUris.withAppendedId(collection, id),
+                            null,
+                            null,
+                        )
+                    }
+                }
         }
     }
 
@@ -475,6 +530,16 @@ class BackupManager(
         const val ENTRY_JSON = "backup.json"
         const val DIR_PHOTOS = "photos"
         private const val STAGING_DIR = "import_staging"
+
+        /** 升级前自动备份的文件名前缀；同名号的条目才会被清理 */
+        private const val UPGRADE_BACKUP_PREFIX = "小福日常-升级前备份-"
+
+        /** 升级前备份保留份数 */
+        private const val UPGRADE_BACKUP_KEEP = 3
+
+        /** 清理起点等标记，独立于业务设置，不随备份导出 */
+        private const val FLAGS_PREFS = "backup_flags"
+        private const val KEY_PRUNE_SINCE = "upgrade_backup_prune_since"
 
         /**
          * 照片文件名白名单：与 PhotoStore 生成规则一致，防 zip 路径穿越。

@@ -415,7 +415,7 @@ private fun footerText(
     val values = days.map { if (mode == 0) it.waterMl else it.foodGrams }
     val total = values.sum()
     if (total == 0) {
-        return if (isCurrent) "近 7 天还没有记录，记一笔就会出现在这里" else "这 7 天没有记录"
+        return if (isCurrent) "近 7 天还没有记录" else "这 7 天没有记录"
     }
     val unit = if (mode == 0) "ml" else "克"
     return if (isCurrent) {
@@ -428,7 +428,7 @@ private fun footerText(
 private fun weightSummary(days: List<DayStat>, isCurrent: Boolean): String {
     val weights = days.mapNotNull { it.weightGrams }
     if (weights.isEmpty()) {
-        return if (isCurrent) "近 7 天还没有体重记录，记一笔就会出现在这里" else "这 7 天没有称重"
+        return if (isCurrent) "近 7 天还没有体重记录" else "这 7 天没有称重"
     }
     val latest = weights.last()
     if (weights.size == 1) return "最近 ${Fmt.jin(latest)} 斤"

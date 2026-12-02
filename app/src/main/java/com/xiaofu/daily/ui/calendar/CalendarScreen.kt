@@ -219,12 +219,6 @@ fun CalendarScreen(
             item(key = "empty") {
                 CardSurface(contentPadding = 16.dp) {
                     Text("这一天还没有记录", style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
-                    Text(
-                        "点右上角 + 补记这一天的记录",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = cs.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
                 }
             }
         } else {
@@ -580,8 +574,8 @@ private fun MonthCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     LegendDot(Color(0xFFA08B7C).copy(alpha = 0.55f), "有记录")
                     LegendDot(cs.error, "异常")
-                    LegendDot(recordStyle(RecordType.DEWORM).fg, "驱虫")
-                    LegendDot(recordStyle(RecordType.VACCINE).fg, "疫苗")
+                    LegendDot(recordStyle(RecordType.DEWORM).fg, "驱虫", hollow = true)
+                    LegendDot(recordStyle(RecordType.VACCINE).fg, "疫苗", hollow = true)
                 }
                 Spacer(Modifier.weight(1f))
                 Row(
@@ -730,10 +724,28 @@ private fun Dot(color: Color) {
     Box(Modifier.size(4.5.dp).clip(CircleShape).background(color))
 }
 
+/**
+ * 图例标记：实心用于「有记录 / 异常」，空心用于「驱虫 / 疫苗」——
+ * 日历里驱虫、疫苗本来画成日期外圈的描边圈，图例与实际标记保持一致。
+ */
 @Composable
-private fun LegendDot(color: Color, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun LegendMark(color: Color, hollow: Boolean) {
+    if (hollow) {
+        Box(
+            Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .border(1.1.dp, color, CircleShape),
+        )
+    } else {
         Dot(color)
+    }
+}
+
+@Composable
+private fun LegendDot(color: Color, text: String, hollow: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        LegendMark(color, hollow)
         Text(
             text,
             fontSize = 10.5.sp,

@@ -450,7 +450,7 @@ private fun OverviewCard(summary: DaySummary, onWeightClick: () -> Unit) {
                     )
                 }
                 Text(
-                    if (summary.waterCount > 0) "${summary.waterCount} 次记录" else "今天还没喝水",
+                    if (summary.waterCount > 0) "${summary.waterCount} 次记录" else "",
                     style = MaterialTheme.typography.labelSmall,
                     color = cs.onSurfaceVariant,
                 )

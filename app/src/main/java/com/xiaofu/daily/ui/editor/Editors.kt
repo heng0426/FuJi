@@ -192,7 +192,7 @@ fun WeightEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: L
         )
         PickerRow("时间", Fmt.detailTime(occurredAt)) { showPicker = true }
         FormLabel("备注", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
-        NoteFieldBox(value = note, onValueChange = { note = it }, placeholder = "例如：晚间称重")
+        NoteFieldBox(value = note, onValueChange = { note = it }, placeholder = "")
     }
 
     if (showPicker) {
@@ -273,7 +273,7 @@ fun DewormEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: L
             nextDueDay?.let { "${Fmt.fullDate(it)}（$cycleDays 天周期）" } ?: "未设置",
         ) { showDuePicker = true }
         FormLabel("备注", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
-        NoteFieldBox(value = note, onValueChange = { note = it }, placeholder = "例如：滴剂，颈后给药")
+        NoteFieldBox(value = note, onValueChange = { note = it }, placeholder = "")
     }
 
     if (showOccurredPicker) {
@@ -406,7 +406,7 @@ fun VaccineEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: 
         }
         PickerRow("下次接种日期", nextDueDay?.let { Fmt.fullDate(it) } ?: "未设置") { showDuePicker = true }
         FormLabel("备注", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
-        NoteFieldBox(value = note, onValueChange = { note = it }, placeholder = "例如：年度加强")
+        NoteFieldBox(value = note, onValueChange = { note = it }, placeholder = "")
     }
 
     if (showOccurredPicker) {
@@ -496,7 +496,8 @@ fun AnomalyEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: 
                 Severity.LIGHT -> 0
                 Severity.MEDIUM -> 1
                 Severity.HEAVY -> 2
-                null -> -1
+                // 严重程度为必填，未填时默认「轻」
+                null -> 0
             },
         )
     }
@@ -582,11 +583,11 @@ fun AnomalyEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: 
                 leadingIconRes = R.drawable.ic_ms_add,
             )
         }
-        FormLabel("严重程度", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
+        FormLabel("严重程度", badge = "必填")
         SegmentedRow(
             options = listOf("轻", "中", "重"),
             selectedIndex = severityIndex,
-            onSelect = { index -> severityIndex = if (severityIndex == index) -1 else index },
+            onSelect = { index -> severityIndex = index },
         )
         PickerRow("时间", Fmt.detailTime(occurredAt)) { showPicker = true }
         FormLabel("照片", badge = "最多 9 张", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -609,16 +610,14 @@ fun AnomalyEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: 
                     onClick = { openPhotoPreview(existingPhotos.size + index) },
                 )
             }
-            repeat((MAX_PHOTOS - existingPhotos.size - newUris.size).coerceAtLeast(0)) {
+            if (remaining > 0) {
                 AddPhotoTile {
-                    if (remaining > 0) {
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
             }
         }
         FormLabel("备注", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
-        NoteFieldBox(value = note, onValueChange = { note = it }, placeholder = "例如：之后精神正常，已观察")
+        NoteFieldBox(value = note, onValueChange = { note = it }, placeholder = "")
     }
 
     if (showPicker) {
@@ -783,13 +782,11 @@ fun VetEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Long
                     onClick = { openPhotoPreview(existingPhotos.size + index) },
                 )
             }
-            repeat((MAX_PHOTOS - existingPhotos.size - newUris.size).coerceAtLeast(0)) {
+            if (remaining > 0) {
                 AddPhotoTile {
-                    if (remaining > 0) {
-                        picker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
-                    }
+                    picker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
                 }
             }
         }
@@ -797,7 +794,7 @@ fun VetEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Long
         NoteFieldBox(
             value = note,
             onValueChange = { note = it },
-            placeholder = "例如：复查时间、用药反应",
+            placeholder = "",
         )
     }
 

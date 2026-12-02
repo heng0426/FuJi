@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="window_background">#FFF8F3</color>
-    <color name="ic_launcher_background">#E8853D</color>
+    <color name="ic_launcher_background">#FDDB7F</color>
 
     <!-- 桌面小组件令牌（docs/UI设计规范-小福日常.md；浅/深各一套，渲染时按 App 外观选择） -->
     <color name="w_text">#221A14</color>

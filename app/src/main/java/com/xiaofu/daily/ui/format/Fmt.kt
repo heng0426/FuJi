@@ -39,6 +39,18 @@ object Fmt {
         return "${zoned.format(fullDateFormatter)} ${zoned.format(timeFormatter)}"
     }
 
+    /** 紧凑时间，用于副标题一行内：「今天 17:20」「昨天 09:05」「12月2日 17:20」 */
+    fun shortDateTime(ms: Long): String {
+        val zoned = Instant.ofEpochMilli(ms).atZone(zone)
+        val today = LocalDate.now(zone)
+        val day = when (zoned.toLocalDate()) {
+            today -> "今天"
+            today.minusDays(1) -> "昨天"
+            else -> zoned.format(monthDayFormatter)
+        }
+        return "$day ${zoned.format(timeFormatter)}"
+    }
+
     /** 克 → 斤（1 位小数） */
     fun jin(grams: Int): String = String.format(Locale.CHINA, "%.1f", grams / 500.0)
 

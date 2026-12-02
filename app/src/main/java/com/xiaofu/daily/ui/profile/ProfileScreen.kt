@@ -351,6 +351,8 @@ private fun SettingRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                // 先裁剪再接收点击，涟漪才会是圆角而不是整行矩形
+                .clip(RoundedCornerShape(12.dp))
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -440,9 +442,14 @@ private fun EditProfileSheet(
                 SheetHandle()
                 Text("编辑档案", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
                 Row(
-                    modifier = Modifier.fillMaxWidth().clickable {
-                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            photoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ProfileAvatar(photoFile = profile?.photoFile, pickedUri = pickedPhoto, size = 64.dp, radius = 22.dp)

@@ -38,8 +38,10 @@ import androidx.compose.ui.unit.sp
 import com.xiaofu.daily.AppContainer
 import com.xiaofu.daily.R
 import com.xiaofu.daily.data.backup.BackupFormatException
+import com.xiaofu.daily.data.backup.BackupHistory
 import com.xiaofu.daily.data.backup.BackupManager
 import com.xiaofu.daily.ui.components.CardSurface
+import com.xiaofu.daily.ui.format.Fmt
 import com.xiaofu.daily.widget.WidgetUpdater
 import kotlinx.coroutines.launch
 import org.json.JSONException
@@ -52,6 +54,8 @@ fun BackupSection(onMessage: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var busyAction by remember { mutableStateOf<String?>(null) }
     var confirmRestore by remember { mutableStateOf(false) }
+    var lastExportAt by remember { mutableStateOf(BackupHistory.lastExportAt(context)) }
+    var lastRestoreAt by remember { mutableStateOf(BackupHistory.lastRestoreAt(context)) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip"),
@@ -63,6 +67,8 @@ fun BackupSection(onMessage: (String) -> Unit) {
             busyAction = null
             result.fold(
                 onSuccess = { stats ->
+                    lastExportAt = System.currentTimeMillis()
+                    BackupHistory.markExport(context, lastExportAt)
                     val missing = if (stats.missingPhotos > 0) "（${stats.missingPhotos} 张照片文件缺失）" else ""
                     onMessage("已导出 ${stats.records} 条记录、${stats.photos} 张照片$missing")
                 },
@@ -85,6 +91,8 @@ fun BackupSection(onMessage: (String) -> Unit) {
             busyAction = null
             result.fold(
                 onSuccess = { stats ->
+                    lastRestoreAt = System.currentTimeMillis()
+                    BackupHistory.markRestore(context, lastRestoreAt)
                     val missing = if (stats.missingPhotos > 0) "（${stats.missingPhotos} 张照片文件缺失）" else ""
                     onMessage("已恢复 ${stats.records} 条记录、${stats.photos} 张照片$missing")
                     WidgetUpdater.refreshAllAsync(context)
@@ -101,7 +109,7 @@ fun BackupSection(onMessage: (String) -> Unit) {
             BackupRow(
                 iconRes = R.drawable.ic_ms_backup,
                 title = "导出备份",
-                value = "记录、档案、设置与照片打包保存",
+                value = if (lastExportAt > 0) "上次导出 ${Fmt.shortDateTime(lastExportAt)}" else "",
                 busy = busyAction == "export",
                 enabled = busyAction == null,
                 onClick = { exportLauncher.launch(BackupManager.suggestedFileName()) },
@@ -110,7 +118,7 @@ fun BackupSection(onMessage: (String) -> Unit) {
             BackupRow(
                 iconRes = R.drawable.ic_ms_restore,
                 title = "从备份恢复",
-                value = "选择备份文件，替换当前全部数据",
+                value = if (lastRestoreAt > 0) "上次恢复 ${Fmt.shortDateTime(lastRestoreAt)}" else "",
                 busy = busyAction == "import",
                 enabled = busyAction == null,
                 onClick = { confirmRestore = true },
@@ -157,6 +165,7 @@ private fun BackupRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -169,12 +178,15 @@ private fun BackupRow(
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
-            Text(
-                value,
-                style = MaterialTheme.typography.labelSmall,
-                color = cs.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+            // 没有历史时间时不占位，避免一行空白
+            if (value.isNotBlank()) {
+                Text(
+                    value,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
         }
         if (busy) {
             CircularProgressIndicator(

@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -941,6 +942,7 @@ fun BrushEditor(
 
     val viewerHost = LocalPhotoViewerHost.current
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val openPhotoPreview: (Int) -> Unit = { index ->
         scope.launch {
             val files = buildList {
@@ -963,11 +965,15 @@ fun BrushEditor(
     EditorScaffold(
         title = if (record == null) "记录刷牙" else "编辑刷牙",
         onBack = onBack,
-        actions = onOpenModule?.let {
+        actions = onOpenModule?.let { open ->
             {
                 RoundIconButton(
                     iconRes = R.drawable.ic_ms_settings,
-                    onClick = it,
+                    // 先收起键盘，避免模块页浮在输入法之上
+                    onClick = {
+                        focusManager.clearFocus()
+                        open()
+                    },
                     size = 32.dp,
                     iconSize = 16.dp,
                     contentDescription = "口腔护理设置",

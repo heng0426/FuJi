@@ -134,6 +134,8 @@ fun XiaoFuApp() {
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
     // 口腔护理模块页；编辑表单在其上叠加，关掉表单回到模块页
     var showBrush by remember { mutableStateOf(false) }
+    // 模块页是否由「记录刷牙」推进而来（是则模块页压在填写页之上，返回先回填写页）
+    var brushOnTop by remember { mutableStateOf(false) }
     val viewerHost = remember { PhotoViewerHost() }
     val galleryHost = remember { GalleryHost() }
     var pendingRecord by remember { mutableStateOf<RecordEntity?>(null) }
@@ -283,7 +285,10 @@ fun XiaoFuApp() {
                     Tab.TODAY -> TodayScreen(
                         vm = vm,
                         onOpenEditor = { editor = it },
-                        onOpenBrush = { showBrush = true },
+                        onOpenBrush = {
+                            brushOnTop = false
+                            showBrush = true
+                        },
                         onDeleteRecord = onDelete,
                         onMessage = onMessage,
                         modifier = Modifier.padding(innerPadding),
@@ -323,6 +328,33 @@ fun XiaoFuApp() {
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
+        } else if (current != null && showBrush && brushOnTop) {
+            // 口腔护理页由填写页正向推入：填写页留在下层（继续组合，返回时输入与照片不丢），
+            // 模块页铺在上面，返回键先回填写页
+            EditorHost(
+                target = current,
+                vm = vm,
+                onClose = {
+                    editor = null
+                    brushOnTop = false
+                },
+                onOpenModule = { brushOnTop = true; showBrush = true },
+                onBrushSaved = { isNew ->
+                    if (isNew && !showBrush && !prefs.getBoolean(KEY_BRUSH_HINT_DONE, false)) {
+                        prefs.edit().putBoolean(KEY_BRUSH_HINT_DONE, true).apply()
+                        onMessage("长按按钮可查看护理周期与统计")
+                    }
+                },
+            )
+            BrushScreen(
+                vm = vm,
+                onBack = {
+                    showBrush = false
+                    brushOnTop = false
+                },
+                onOpenEditor = { editor = it },
+                onMessage = onMessage,
+            )
         } else if (current == null) {
             BrushScreen(
                 vm = vm,
@@ -331,31 +363,19 @@ fun XiaoFuApp() {
                 onMessage = onMessage,
             )
         } else {
-            when (current) {
-                is EditorTarget.Weight -> WeightEditor(vm, current.record, current.occurredAtMs) { editor = null }
-                is EditorTarget.Deworm -> DewormEditor(vm, current.record, current.occurredAtMs) { editor = null }
-                is EditorTarget.Vaccine -> VaccineEditor(vm, current.record, current.occurredAtMs) { editor = null }
-                is EditorTarget.Anomaly -> AnomalyEditor(vm, current.record, current.occurredAtMs) { editor = null }
-                is EditorTarget.Vet -> VetEditor(vm, current.record, current.occurredAtMs) { editor = null }
-                is EditorTarget.Brush -> BrushEditor(
-                    vm = vm,
-                    record = current.record,
-                    initialOccurredAt = current.occurredAtMs,
-                    onBack = { editor = null },
-                    // 从填写页直达口腔护理模块页（周期 / 提醒 / 统计 / 历史）
-                    onOpenModule = {
-                        editor = null
-                        showBrush = true
-                    },
-                    onSaved = { isNew ->
-                        // 仅「首页刷牙入口 + 首次新建」成功后提示一次，标记写本机
-                        if (isNew && !showBrush && !prefs.getBoolean(KEY_BRUSH_HINT_DONE, false)) {
-                            prefs.edit().putBoolean(KEY_BRUSH_HINT_DONE, true).apply()
-                            onMessage("长按按钮可查看护理周期与统计")
-                        }
-                    },
-                )
-            }
+            EditorHost(
+                target = current,
+                vm = vm,
+                onClose = { editor = null },
+                onOpenModule = { brushOnTop = true; showBrush = true },
+                onBrushSaved = { isNew ->
+                    // 仅「首页刷牙入口 + 首次新建」成功后提示一次，标记写本机
+                    if (isNew && !showBrush && !prefs.getBoolean(KEY_BRUSH_HINT_DONE, false)) {
+                        prefs.edit().putBoolean(KEY_BRUSH_HINT_DONE, true).apply()
+                        onMessage("长按按钮可查看护理周期与统计")
+                    }
+                },
+            )
         }
 
             if (galleryHost.visible) {
@@ -669,6 +689,35 @@ private fun GuideRow(iconRes: Int, text: String) {
             style = MaterialTheme.typography.bodyMedium,
             color = cs.onSurface,
             modifier = Modifier.padding(start = 12.dp),
+        )
+    }
+}
+
+/**
+ * 记录编辑页的统一宿主。刷牙页额外支持「进模块页」与「保存回调」，
+ * 其余编辑页只有关闭动作。
+ */
+@Composable
+private fun EditorHost(
+    target: EditorTarget,
+    vm: TodayViewModel,
+    onClose: () -> Unit,
+    onOpenModule: () -> Unit,
+    onBrushSaved: (Boolean) -> Unit,
+) {
+    when (target) {
+        is EditorTarget.Weight -> WeightEditor(vm, target.record, target.occurredAtMs, onClose)
+        is EditorTarget.Deworm -> DewormEditor(vm, target.record, target.occurredAtMs, onClose)
+        is EditorTarget.Vaccine -> VaccineEditor(vm, target.record, target.occurredAtMs, onClose)
+        is EditorTarget.Anomaly -> AnomalyEditor(vm, target.record, target.occurredAtMs, onClose)
+        is EditorTarget.Vet -> VetEditor(vm, target.record, target.occurredAtMs, onClose)
+        is EditorTarget.Brush -> BrushEditor(
+            vm = vm,
+            record = target.record,
+            initialOccurredAt = target.occurredAtMs,
+            onBack = onClose,
+            onOpenModule = onOpenModule,
+            onSaved = onBrushSaved,
         )
     }
 }

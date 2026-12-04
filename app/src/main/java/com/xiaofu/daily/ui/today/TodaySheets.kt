@@ -670,8 +670,7 @@ private fun AddPresetDialog(
 fun MoreSheet(
     onDismiss: () -> Unit,
     onPick: (EditorTarget) -> Unit,
-    onOpenBrush: () -> Unit = {},
-    brushHint: String? = null,
+    onOpenFeed: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -692,6 +691,9 @@ fun MoreSheet(
             SheetHandle()
             Text("记点什么", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
             Spacer(Modifier.height(8.dp))
+            MoreRow(R.drawable.ic_ms_restaurant, "喂食", "主粮份数，默认带上上次填写", RecordType.FOOD) {
+                onOpenFeed()
+            }
             MoreRow(R.drawable.ic_ms_monitor_weight, "体重", "按需记录，查看趋势", RecordType.WEIGHT) {
                 onPick(EditorTarget.Weight())
             }
@@ -704,17 +706,8 @@ fun MoreSheet(
             MoreRow(R.drawable.ic_ms_local_hospital, "就诊", "医院、诊断与费用", RecordType.VET) {
                 onPick(EditorTarget.Vet())
             }
-            MoreRow(R.drawable.ic_ms_warning, "异常", "呕吐、腹泻等异常情况", RecordType.ANOMALY) {
+            MoreRow(R.drawable.ic_ms_warning, "异常", "呕吐、腹泻等异常情况", RecordType.ANOMALY, last = true) {
                 onPick(EditorTarget.Anomaly())
-            }
-            MoreRow(
-                iconRes = R.drawable.ic_ms_dentistry,
-                title = "刷牙",
-                subtitle = brushHint ?: "口腔清洁，按周期提醒",
-                type = RecordType.BRUSH,
-                last = true,
-            ) {
-                onOpenBrush()
             }
         }
     }

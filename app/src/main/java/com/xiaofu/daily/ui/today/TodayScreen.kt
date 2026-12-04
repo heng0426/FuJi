@@ -7,9 +7,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -111,7 +113,6 @@ fun TodayScreen(
     var foodEditing by remember { mutableStateOf<RecordEntity?>(null) }
     var foodKind by remember { mutableStateOf(MealKind.MAIN) }
     var showMore by remember { mutableStateOf(false) }
-    val brushStatus by vm.brushStatus.collectAsState()
     var detail by remember { mutableStateOf<RecordEntity?>(null) }
     var selecting by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
@@ -190,11 +191,8 @@ fun TodayScreen(
                     waterEditing = null
                     showWater = true
                 },
-                onFood = {
-                    foodEditing = null
-                    foodKind = MealKind.MAIN
-                    showFood = true
-                },
+                onBrush = { onOpenEditor(EditorTarget.Brush()) },
+                onBrushManage = onOpenBrush,
                 onSnack = {
                     foodEditing = null
                     foodKind = MealKind.SNACK
@@ -338,15 +336,11 @@ fun TodayScreen(
                 showMore = false
                 onOpenEditor(target)
             },
-            // 入口直接提示是否该刷了，不必先进模块页
-            brushHint = when {
-                brushStatus.lastAt == null -> "还没有记录，点开开始口腔护理"
-                brushStatus.isDue -> "已 ${brushStatus.daysSince} 天未刷，该刷牙了"
-                else -> "距上次 ${brushStatus.daysSince} 天 · 每 ${brushStatus.cycleDays} 天一次"
-            },
-            onOpenBrush = {
+            onOpenFeed = {
                 showMore = false
-                onOpenBrush()
+                foodEditing = null
+                foodKind = MealKind.MAIN
+                showFood = true
             },
         )
     }
@@ -567,10 +561,12 @@ private fun DueBar(info: DueInfo) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QuickActions(
     onWater: () -> Unit,
-    onFood: () -> Unit,
+    onBrush: () -> Unit,
+    onBrushManage: () -> Unit,
     onSnack: () -> Unit,
     onMore: () -> Unit,
 ) {
@@ -588,14 +584,16 @@ private fun QuickActions(
             onClick = onWater,
         )
         QuickTile(
-            iconRes = R.drawable.ic_ms_restaurant,
-            label = "喂食",
+            iconRes = R.drawable.ic_ms_dentistry,
+            label = "刷牙",
             modifier = Modifier.weight(1f),
             background = cs.surface,
             contentColor = cs.onSurface,
             iconColor = accent,
             bordered = true,
-            onClick = onFood,
+            onClick = onBrush,
+            // 长按进「口腔护理」模块页：周期、提醒、统计与历史都在那里
+            onLongClick = onBrushManage,
         )
         QuickTile(
             iconRes = R.drawable.ic_ms_cookie,
@@ -620,6 +618,7 @@ private fun QuickActions(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QuickTile(
     iconRes: Int,
@@ -630,6 +629,7 @@ private fun QuickTile(
     iconColor: Color,
     bordered: Boolean,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val outline = MaterialTheme.colorScheme.outline
     Column(
@@ -638,7 +638,13 @@ private fun QuickTile(
             .clip(RoundedCornerShape(18.dp))
             .background(background)
             .then(if (bordered) Modifier.border(1.dp, outline, RoundedCornerShape(18.dp)) else Modifier)
-            .clickable(onClick = onClick),
+            .then(
+                if (onLongClick == null) {
+                    Modifier.clickable(onClick = onClick)
+                } else {
+                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                },
+            ),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -661,7 +667,7 @@ private fun EmptyTimeline() {
     CardSurface(contentPadding = 16.dp) {
         Text("今天还没有记录", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         Text(
-            "点上面的「喝水」或「喂食」，3 秒记一笔",
+            "点上面的「喝水」或「加餐」，3 秒记一笔",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),

@@ -966,11 +966,11 @@ fun BrushEditor(
         actions = onOpenModule?.let {
             {
                 RoundIconButton(
-                    iconRes = R.drawable.ic_ms_bar_chart,
+                    iconRes = R.drawable.ic_ms_settings,
                     onClick = it,
                     size = 32.dp,
                     iconSize = 16.dp,
-                    contentDescription = "护理周期与统计",
+                    contentDescription = "口腔护理设置",
                 )
             }
         },

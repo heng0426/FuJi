@@ -100,6 +100,8 @@ private fun EditorScaffold(
     primaryText: String = "保存记录",
     primaryEnabled: Boolean = true,
     onSave: () -> Unit,
+    /** 标题栏右侧动作（如刷牙页跳转护理周期/统计）；默认没有 */
+    actions: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -123,6 +125,10 @@ private fun EditorScaffold(
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.padding(start = 12.dp),
             )
+            if (actions != null) {
+                Spacer(Modifier.weight(1f))
+                actions()
+            }
         }
         Column(
             modifier = Modifier
@@ -909,7 +915,16 @@ private fun AddPhotoTile(onClick: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BrushEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Long? = null, onBack: () -> Unit) {
+fun BrushEditor(
+    vm: TodayViewModel,
+    record: RecordEntity?,
+    initialOccurredAt: Long? = null,
+    onBack: () -> Unit,
+    /** 标题栏右上角：跳转口腔护理模块页（周期 / 提醒 / 统计 / 历史）；为空则不显示图标 */
+    onOpenModule: (() -> Unit)? = null,
+    /** 保存成功回调，参数为「是否新建」；用于首次打卡后的新手提示 */
+    onSaved: (Boolean) -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf(record?.note ?: "") }
     var toothpaste by remember { mutableStateOf(record?.brushToothpaste ?: "") }
@@ -948,6 +963,17 @@ fun BrushEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Lo
     EditorScaffold(
         title = if (record == null) "记录刷牙" else "编辑刷牙",
         onBack = onBack,
+        actions = onOpenModule?.let {
+            {
+                RoundIconButton(
+                    iconRes = R.drawable.ic_ms_bar_chart,
+                    onClick = it,
+                    size = 32.dp,
+                    iconSize = 16.dp,
+                    contentDescription = "护理周期与统计",
+                )
+            }
+        },
         onSave = {
             scope.launch {
                 vm.saveBrush(
@@ -960,6 +986,7 @@ fun BrushEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Lo
                     toothpaste = toothpaste.ifBlank { null },
                     mouthStatus = mouthStatus.ifBlank { null },
                 )
+                onSaved(record == null)
                 onBack()
             }
         },

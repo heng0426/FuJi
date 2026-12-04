@@ -118,6 +118,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+/** 首次打卡后「长按可看周期与统计」提示只显示一次；标记存 xiaofu_prefs */
+private const val KEY_BRUSH_HINT_DONE = "brush_long_press_hint_done"
+
 private enum class Tab(val label: String, val iconRes: Int) {
     TODAY("今日", R.drawable.ic_ms_home),
     CALENDAR("日历", R.drawable.ic_ms_calendar_month),
@@ -334,7 +337,24 @@ fun XiaoFuApp() {
                 is EditorTarget.Vaccine -> VaccineEditor(vm, current.record, current.occurredAtMs) { editor = null }
                 is EditorTarget.Anomaly -> AnomalyEditor(vm, current.record, current.occurredAtMs) { editor = null }
                 is EditorTarget.Vet -> VetEditor(vm, current.record, current.occurredAtMs) { editor = null }
-                is EditorTarget.Brush -> BrushEditor(vm, current.record, current.occurredAtMs) { editor = null }
+                is EditorTarget.Brush -> BrushEditor(
+                    vm = vm,
+                    record = current.record,
+                    initialOccurredAt = current.occurredAtMs,
+                    onBack = { editor = null },
+                    // 从填写页直达口腔护理模块页（周期 / 提醒 / 统计 / 历史）
+                    onOpenModule = {
+                        editor = null
+                        showBrush = true
+                    },
+                    onSaved = { isNew ->
+                        // 仅「首页刷牙入口 + 首次新建」成功后提示一次，标记写本机
+                        if (isNew && !showBrush && !prefs.getBoolean(KEY_BRUSH_HINT_DONE, false)) {
+                            prefs.edit().putBoolean(KEY_BRUSH_HINT_DONE, true).apply()
+                            onMessage("长按按钮可查看护理周期与统计")
+                        }
+                    },
+                )
             }
         }
 

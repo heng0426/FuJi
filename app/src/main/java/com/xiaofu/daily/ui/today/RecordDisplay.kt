@@ -83,6 +83,15 @@ fun recordDisplay(record: RecordEntity): RecordDisplay {
             subtitle = record.note,
         )
 
+        RecordType.BRUSH -> RecordDisplay(
+            iconRes = style.iconRes,
+            fg = style.fg,
+            bg = style.bg,
+            title = "刷牙",
+            value = "完成一次口腔清洁",
+            subtitle = record.note,
+        )
+
         RecordType.VET -> RecordDisplay(
             iconRes = style.iconRes,
             fg = style.fg,

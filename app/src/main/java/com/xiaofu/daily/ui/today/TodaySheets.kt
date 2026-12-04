@@ -666,7 +666,12 @@ private fun AddPresetDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoreSheet(onDismiss: () -> Unit, onPick: (EditorTarget) -> Unit) {
+fun MoreSheet(
+    onDismiss: () -> Unit,
+    onPick: (EditorTarget) -> Unit,
+    onOpenBrush: () -> Unit = {},
+    brushHint: String? = null,
+) {
     val cs = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -698,8 +703,17 @@ fun MoreSheet(onDismiss: () -> Unit, onPick: (EditorTarget) -> Unit) {
             MoreRow(R.drawable.ic_ms_local_hospital, "就诊", "医院、诊断与费用", RecordType.VET) {
                 onPick(EditorTarget.Vet())
             }
-            MoreRow(R.drawable.ic_ms_warning, "异常", "呕吐、腹泻等异常情况", RecordType.ANOMALY, last = true) {
+            MoreRow(R.drawable.ic_ms_warning, "异常", "呕吐、腹泻等异常情况", RecordType.ANOMALY) {
                 onPick(EditorTarget.Anomaly())
+            }
+            MoreRow(
+                iconRes = R.drawable.ic_ms_dentistry,
+                title = "刷牙",
+                subtitle = brushHint ?: "口腔清洁，按周期提醒",
+                type = RecordType.BRUSH,
+                last = true,
+            ) {
+                onOpenBrush()
             }
         }
     }

@@ -135,6 +135,7 @@ private val LightRecordStyles = mapOf(
     RecordType.VACCINE to RecordStyle(R.drawable.ic_ms_vaccines, Color(0xFF2C7366), Color(0xFFE4F2EF)),
     RecordType.ANOMALY to RecordStyle(R.drawable.ic_ms_warning, Color(0xFFB3261E), Color(0xFFFBE9E7)),
     RecordType.VET to RecordStyle(R.drawable.ic_ms_local_hospital, Color(0xFF4A6FA5), Color(0xFFE8EEF8)),
+    RecordType.BRUSH to RecordStyle(R.drawable.ic_ms_dentistry, Color(0xFF2E7D6B), Color(0xFFE3F3EE)),
 )
 
 private val DarkRecordStyles = mapOf(
@@ -145,6 +146,7 @@ private val DarkRecordStyles = mapOf(
     RecordType.VACCINE to RecordStyle(R.drawable.ic_ms_vaccines, Color(0xFF5FD6BE), Color(0xFF132D28)),
     RecordType.ANOMALY to RecordStyle(R.drawable.ic_ms_warning, Color(0xFFFF9A93), Color(0xFF3D1B19)),
     RecordType.VET to RecordStyle(R.drawable.ic_ms_local_hospital, Color(0xFF9DBDEC), Color(0xFF1A2940)),
+    RecordType.BRUSH to RecordStyle(R.drawable.ic_ms_dentistry, Color(0xFF6FD4BB), Color(0xFF12302A)),
 )
 
 /** 加餐使用独立的棕金语义色（与主粮区分） */

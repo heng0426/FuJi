@@ -82,10 +82,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xiaofu.daily.R
 import com.xiaofu.daily.data.local.entity.RecordEntity
+import com.xiaofu.daily.ui.brush.BrushScreen
 import com.xiaofu.daily.ui.editor.AnomalyEditor
 import com.xiaofu.daily.ui.editor.DewormEditor
 import com.xiaofu.daily.ui.editor.EditorTarget
 import com.xiaofu.daily.ui.editor.VaccineEditor
+import com.xiaofu.daily.ui.editor.BrushEditor
 import com.xiaofu.daily.ui.editor.VetEditor
 import com.xiaofu.daily.ui.editor.WeightEditor
 import com.xiaofu.daily.ui.calendar.CalendarScreen
@@ -127,6 +129,8 @@ private enum class Tab(val label: String, val iconRes: Int) {
 fun XiaoFuApp() {
     var selectedTab by rememberSaveable { mutableStateOf(Tab.TODAY) }
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
+    // 口腔护理模块页；编辑表单在其上叠加，关掉表单回到模块页
+    var showBrush by remember { mutableStateOf(false) }
     val viewerHost = remember { PhotoViewerHost() }
     val galleryHost = remember { GalleryHost() }
     var pendingRecord by remember { mutableStateOf<RecordEntity?>(null) }
@@ -246,7 +250,7 @@ fun XiaoFuApp() {
                     },
                 ),
         ) {
-        if (current == null) {
+        if (current == null && !showBrush) {
             Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier
@@ -276,6 +280,7 @@ fun XiaoFuApp() {
                     Tab.TODAY -> TodayScreen(
                         vm = vm,
                         onOpenEditor = { editor = it },
+                        onOpenBrush = { showBrush = true },
                         onDeleteRecord = onDelete,
                         onMessage = onMessage,
                         modifier = Modifier.padding(innerPadding),
@@ -315,6 +320,13 @@ fun XiaoFuApp() {
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
+        } else if (current == null) {
+            BrushScreen(
+                vm = vm,
+                onBack = { showBrush = false },
+                onOpenEditor = { editor = it },
+                onMessage = onMessage,
+            )
         } else {
             when (current) {
                 is EditorTarget.Weight -> WeightEditor(vm, current.record, current.occurredAtMs) { editor = null }
@@ -322,6 +334,7 @@ fun XiaoFuApp() {
                 is EditorTarget.Vaccine -> VaccineEditor(vm, current.record, current.occurredAtMs) { editor = null }
                 is EditorTarget.Anomaly -> AnomalyEditor(vm, current.record, current.occurredAtMs) { editor = null }
                 is EditorTarget.Vet -> VetEditor(vm, current.record, current.occurredAtMs) { editor = null }
+                is EditorTarget.Brush -> BrushEditor(vm, current.record, current.occurredAtMs) { editor = null }
             }
         }
 

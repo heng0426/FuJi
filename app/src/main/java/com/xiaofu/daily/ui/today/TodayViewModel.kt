@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.xiaofu.daily.AppContainer
+import com.xiaofu.daily.data.BrushStatus
 import com.xiaofu.daily.data.DaySummary
 import com.xiaofu.daily.data.DueInfo
 import com.xiaofu.daily.data.RecordRepository
@@ -180,6 +181,41 @@ class TodayViewModel(private val repo: RecordRepository) : ViewModel() {
     )
 
     suspend fun photoNames(recordId: Long): List<String> = repo.photoNames(recordId)
+
+    // ---- 刷牙 ----
+    val brushStatus: StateFlow<BrushStatus> = repo.observeBrushStatus()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            BrushStatus(lastAt = null, daysSince = null, cycleDays = RecordRepository.DEFAULT_BRUSH_CYCLE),
+        )
+
+    val brushRecords: StateFlow<List<RecordEntity>> = repo.observeBrushRecords()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    suspend fun saveBrush(
+        note: String?,
+        photos: List<Uri>,
+        existing: RecordEntity?,
+        keepPhotoNames: List<String>,
+        at: Long? = null,
+    ) = repo.saveBrush(
+        note = note,
+        occurredAt = at ?: existing?.occurredAt ?: System.currentTimeMillis(),
+        newPhotoUris = photos,
+        existing = existing,
+        keepPhotoNames = keepPhotoNames,
+    )
+
+    suspend fun setBrushCycleDays(days: Int) = repo.setBrushCycleDays(days)
+
+    suspend fun setBrushRemindEnabled(enabled: Boolean) = repo.setBrushRemindEnabled(enabled)
+
+    suspend fun brushRemindEnabled(): Boolean = repo.brushRemindEnabled()
+
+    suspend fun brushRemindHour(): Int = repo.brushRemindHour()
+
+    suspend fun setBrushRemindHour(hour: Int) = repo.setBrushRemindHour(hour)
 
     suspend fun saveVet(
         hospital: String?,

@@ -903,3 +903,96 @@ private fun AddPhotoTile(onClick: () -> Unit) {
         )
     }
 }
+
+// ===================== 刷牙 =====================
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BrushEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Long? = null, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var note by remember { mutableStateOf(record?.note ?: "") }
+    var occurredAt by remember { mutableStateOf(record?.occurredAt ?: initialOccurredAt ?: nowMillis()) }
+    var showPicker by remember { mutableStateOf(false) }
+
+    var existingPhotos by remember { mutableStateOf<List<String>>(emptyList()) }
+    var newUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    LaunchedEffect(record?.id) {
+        existingPhotos = record?.let { vm.photoNames(it.id) } ?: emptyList()
+    }
+
+    val viewerHost = LocalPhotoViewerHost.current
+    val context = LocalContext.current
+    val openPhotoPreview: (Int) -> Unit = { index ->
+        scope.launch {
+            val files = buildList {
+                existingPhotos.forEach { name -> vm.photoFile(name)?.let { add(it) } }
+                newUris.forEach { uri -> previewFileOf(context, uri)?.let { add(it) } }
+            }
+            if (files.isNotEmpty()) {
+                viewerHost?.show(files.map { ViewerPhoto(it) }, index.coerceIn(0, files.lastIndex))
+            }
+        }
+    }
+
+    val remaining = (MAX_PHOTOS - existingPhotos.size - newUris.size).coerceAtLeast(0)
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = MAX_PHOTOS),
+    ) { picked ->
+        newUris = (newUris + picked).take(MAX_PHOTOS - existingPhotos.size)
+    }
+
+    EditorScaffold(
+        title = if (record == null) "记录刷牙" else "编辑刷牙",
+        onBack = onBack,
+        onSave = {
+            scope.launch {
+                vm.saveBrush(
+                    note = note.ifBlank { null },
+                    photos = newUris,
+                    existing = record,
+                    keepPhotoNames = existingPhotos,
+                    at = occurredAt,
+                )
+                onBack()
+            }
+        },
+    ) {
+        PickerRow("刷牙时间", Fmt.detailTime(occurredAt)) { showPicker = true }
+        FormLabel("照片", badge = "最多 9 张", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            existingPhotos.forEachIndexed { index, fileName ->
+                PhotoTile(
+                    file = vm.photoFile(fileName),
+                    onRemove = { existingPhotos = existingPhotos - fileName },
+                    onClick = { openPhotoPreview(index) },
+                )
+            }
+            newUris.forEachIndexed { index, uri ->
+                PhotoTile(
+                    uri = uri,
+                    onRemove = { newUris = newUris - uri },
+                    onClick = { openPhotoPreview(existingPhotos.size + index) },
+                )
+            }
+            if (remaining > 0) {
+                AddPhotoTile {
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+            }
+        }
+        FormLabel("备注", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
+        NoteFieldBox(value = note, onValueChange = { note = it }, placeholder = "")
+    }
+
+    if (showPicker) {
+        DateTimePickerDialog(
+            initialMillis = occurredAt,
+            onDismiss = { showPicker = false },
+            onPick = { millis -> occurredAt = millis },
+        )
+    }
+}

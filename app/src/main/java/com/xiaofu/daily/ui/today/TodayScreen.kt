@@ -83,6 +83,7 @@ import kotlin.math.roundToInt
 fun TodayScreen(
     vm: TodayViewModel,
     onOpenEditor: (EditorTarget) -> Unit,
+    onOpenBrush: () -> Unit = {},
     onDeleteRecord: (RecordEntity) -> Unit,
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -110,6 +111,7 @@ fun TodayScreen(
     var foodEditing by remember { mutableStateOf<RecordEntity?>(null) }
     var foodKind by remember { mutableStateOf(MealKind.MAIN) }
     var showMore by remember { mutableStateOf(false) }
+    val brushStatus by vm.brushStatus.collectAsState()
     var detail by remember { mutableStateOf<RecordEntity?>(null) }
     var selecting by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
@@ -336,6 +338,16 @@ fun TodayScreen(
                 showMore = false
                 onOpenEditor(target)
             },
+            // 入口直接提示是否该刷了，不必先进模块页
+            brushHint = when {
+                brushStatus.lastAt == null -> "还没有记录，点开开始口腔护理"
+                brushStatus.isDue -> "已 ${brushStatus.daysSince} 天未刷，该刷牙了"
+                else -> "距上次 ${brushStatus.daysSince} 天 · 每 ${brushStatus.cycleDays} 天一次"
+            },
+            onOpenBrush = {
+                showMore = false
+                onOpenBrush()
+            },
         )
     }
 
@@ -387,6 +399,7 @@ fun TodayScreen(
                     RecordType.VACCINE -> onOpenEditor(EditorTarget.Vaccine(record))
                     RecordType.VET -> onOpenEditor(EditorTarget.Vet(record))
                     RecordType.ANOMALY -> onOpenEditor(EditorTarget.Anomaly(record))
+                    RecordType.BRUSH -> onOpenEditor(EditorTarget.Brush(record))
                 }
             },
             onDelete = {

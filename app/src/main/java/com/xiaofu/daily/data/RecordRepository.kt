@@ -18,6 +18,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -73,6 +74,28 @@ data class DueCard(
         get() = if (daysLeft >= 0) "还有 $daysLeft 天" else "已超期 ${-daysLeft} 天"
 }
 
+/**
+ * 刷牙状态：由「最近一次刷牙」与「周期天数」推导。
+ *
+ * daysSince 以本地日期差计算（今天刷过 = 0），不受时刻影响；
+ * lastAt 为空表示从未记录。
+ */
+data class BrushStatus(
+    val lastAt: Long?,
+    val daysSince: Long?,
+    val cycleDays: Int,
+) {
+    /** 达到或超过周期，该刷牙了 */
+    val isDue: Boolean get() = daysSince != null && daysSince >= cycleDays
+
+    /** 距离下次到期还有几天；已到期或未记录为 0 */
+    val daysUntilDue: Long
+        get() = when {
+            daysSince == null -> 0
+            else -> (cycleDays - daysSince).coerceAtLeast(0)
+        }
+}
+
 /** 删除快照：用于 Snackbar 撤销（照片文件保留，仅回写数据库行） */
 data class RecordSnapshot(
     val record: RecordEntity,
@@ -98,6 +121,12 @@ object SettingsKeys {
     const val DEWORM_MEDICINE_TAGS = "deworm_medicine_tags"
     const val VACCINE_NAME_TAGS = "vaccine_name_tags"
     const val SNACK_TYPE_TAGS = "snack_type_tags"
+
+    // ---- 口腔刷牙 ----
+    const val BRUSH_CYCLE_DAYS = "brush_cycle_days"
+    const val BRUSH_REMIND_ENABLED = "brush_remind_enabled"
+    const val BRUSH_REMIND_HOUR = "brush_remind_hour"
+    const val BRUSH_NOTIFY_LAST_DAY = "brush_notify_last_day"
 }
 
 /** 药品名/疫苗名称/加餐类型 的常用标签默认值；存 settings 表后可增删（含默认项），随备份导出/导入同步 */
@@ -192,6 +221,100 @@ class RecordRepository(
                 }.sortedBy { it.dueDay }
             }
         }
+
+    // ---------- 口腔刷牙 ----------
+
+    /** 刷牙周期（天）：默认 2 天，对应牙结石护理建议的 2–3 天一次 */
+    fun observeBrushCycleDays(): Flow<Int> =
+        settingsDao.observeAll()
+            .map { rows ->
+                rows.firstOrNull { it.key == SettingsKeys.BRUSH_CYCLE_DAYS }
+                    ?.value?.toIntOrNull()?.coerceIn(MIN_BRUSH_CYCLE, MAX_BRUSH_CYCLE)
+                    ?: DEFAULT_BRUSH_CYCLE
+            }
+            .distinctUntilChanged()
+
+    /** 刷牙提醒开关（默认开） */
+    fun observeBrushRemindEnabled(): Flow<Boolean> =
+        settingsDao.observeAll()
+            .map { rows ->
+                rows.firstOrNull { it.key == SettingsKeys.BRUSH_REMIND_ENABLED }?.value != "false"
+            }
+            .distinctUntilChanged()
+
+    fun observeLatestBrush(): Flow<RecordEntity?> = recordDao.observeLatestOfType(RecordType.BRUSH)
+
+    fun observeBrushRecords(): Flow<List<RecordEntity>> = recordDao.observeAllOfType(RecordType.BRUSH)
+
+    fun observeBrushStatus(): Flow<BrushStatus> =
+        combine(observeToday(), observeLatestBrush(), observeBrushCycleDays()) { today, latest, cycle ->
+            val days = latest?.occurredAt?.toLocalDate()?.let { ChronoUnit.DAYS.between(it, today) }
+            BrushStatus(lastAt = latest?.occurredAt, daysSince = days, cycleDays = cycle)
+        }
+
+    /** 提醒扫描用的一次性读取 */
+    suspend fun brushStatus(): BrushStatus {
+        val cycle = settingsDao.get(SettingsKeys.BRUSH_CYCLE_DAYS)?.toIntOrNull()
+            ?.coerceIn(MIN_BRUSH_CYCLE, MAX_BRUSH_CYCLE) ?: DEFAULT_BRUSH_CYCLE
+        val latest = recordDao.latestOfType(RecordType.BRUSH)
+        val days = latest?.occurredAt?.let {
+            ChronoUnit.DAYS.between(it.toLocalDate(), LocalDate.now(ZoneId.systemDefault()))
+        }
+        return BrushStatus(latest?.occurredAt, days, cycle)
+    }
+
+    suspend fun brushCycleDays(): Int =
+        settingsDao.get(SettingsKeys.BRUSH_CYCLE_DAYS)?.toIntOrNull()
+            ?.coerceIn(MIN_BRUSH_CYCLE, MAX_BRUSH_CYCLE) ?: DEFAULT_BRUSH_CYCLE
+
+    suspend fun setBrushCycleDays(days: Int) {
+        putSetting(SettingsKeys.BRUSH_CYCLE_DAYS, days.coerceIn(MIN_BRUSH_CYCLE, MAX_BRUSH_CYCLE).toString())
+    }
+
+    suspend fun brushRemindEnabled(): Boolean =
+        settingsDao.get(SettingsKeys.BRUSH_REMIND_ENABLED) != "false"
+
+    suspend fun setBrushRemindEnabled(enabled: Boolean) {
+        putSetting(SettingsKeys.BRUSH_REMIND_ENABLED, enabled.toString())
+    }
+
+    suspend fun brushRemindHour(): Int =
+        settingsDao.get(SettingsKeys.BRUSH_REMIND_HOUR)?.toIntOrNull()?.coerceIn(0, 23)
+            ?: DEFAULT_BRUSH_REMIND_HOUR
+
+    suspend fun setBrushRemindHour(hour: Int) {
+        putSetting(SettingsKeys.BRUSH_REMIND_HOUR, hour.coerceIn(0, 23).toString())
+    }
+
+    /** 刷牙记录：只写时间、备注与照片，复用通用照片表 */
+    suspend fun saveBrush(
+        note: String?,
+        occurredAt: Long,
+        newPhotoUris: List<Uri>,
+        existing: RecordEntity? = null,
+        keepPhotoNames: List<String> = emptyList(),
+    ): Long {
+        val record = (existing ?: base(RecordType.BRUSH, occurredAt)).copy(
+            occurredAt = occurredAt,
+            note = note,
+            updatedAt = now(),
+        )
+        val id = if (existing == null) recordDao.insert(record) else {
+            recordDao.update(record)
+            existing.id
+        }
+        val names = keepPhotoNames + newPhotoUris.mapNotNull { photoStore.import(it) }
+        photoDao.deleteByRecordId(id)
+        if (names.isNotEmpty()) {
+            photoDao.insertAll(
+                names.mapIndexed { index, name ->
+                    RecordPhotoEntity(recordId = id, fileName = name, sortOrder = index)
+                },
+            )
+        }
+        requestWidgetRefresh()
+        return id
+    }
 
     fun observeDaySummary(): Flow<DaySummary> =
         observeToday().flatMapLatest { today ->
@@ -622,6 +745,12 @@ class RecordRepository(
 
     companion object {
         const val NOTIFY_DAYS_AHEAD = 3L
+
+        /** 刷牙周期允许范围与默认值（牙结石护理建议 2–3 天一次） */
+        const val MIN_BRUSH_CYCLE = 1
+        const val MAX_BRUSH_CYCLE = 30
+        const val DEFAULT_BRUSH_CYCLE = 2
+        const val DEFAULT_BRUSH_REMIND_HOUR = 10
     }
 }
 

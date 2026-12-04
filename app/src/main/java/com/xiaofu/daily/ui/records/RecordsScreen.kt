@@ -86,6 +86,7 @@ private val typeLabels = mapOf(
     RecordType.VACCINE to "疫苗",
     RecordType.ANOMALY to "异常",
     RecordType.VET to "就诊",
+    RecordType.BRUSH to "刷牙",
 )
 
 @Composable
@@ -475,6 +476,7 @@ fun RecordsScreen(
                     RecordType.VACCINE -> onOpenEditor(EditorTarget.Vaccine(record))
                     RecordType.VET -> onOpenEditor(EditorTarget.Vet(record))
                     RecordType.ANOMALY -> onOpenEditor(EditorTarget.Anomaly(record))
+                    RecordType.BRUSH -> onOpenEditor(EditorTarget.Brush(record))
                 }
             },
             onDelete = {

@@ -430,6 +430,7 @@ fun CalendarScreen(
                     RecordType.VACCINE -> onOpenEditor(EditorTarget.Vaccine(record))
                     RecordType.VET -> onOpenEditor(EditorTarget.Vet(record))
                     RecordType.ANOMALY -> onOpenEditor(EditorTarget.Anomaly(record))
+                    RecordType.BRUSH -> onOpenEditor(EditorTarget.Brush(record))
                 }
             },
             onDelete = {

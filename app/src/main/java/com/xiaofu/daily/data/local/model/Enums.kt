@@ -9,6 +9,9 @@ enum class RecordType {
     VACCINE,
     ANOMALY,
     VET,
+
+    /** 口腔刷牙：只写 occurredAt / note / 照片，不占用类型专属列 */
+    BRUSH,
 }
 
 /** 喂食类别：主粮 / 加餐 */

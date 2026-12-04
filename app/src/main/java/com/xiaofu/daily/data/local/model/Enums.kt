@@ -38,3 +38,10 @@ enum class Gender {
     MALE,
     FEMALE,
 }
+
+/** 刷牙配合度 5 档，库内按 1–5 存序号，null 表示未填写 */
+val BrushCooperationLabels = listOf("非常抗拒", "轻微抗拒", "一般", "比较配合", "非常配合")
+
+/** 序号 → 文案；越界或为空返回 null */
+fun brushCooperationLabel(level: Int?): String? =
+    level?.let { BrushCooperationLabels.getOrNull(it - 1) }

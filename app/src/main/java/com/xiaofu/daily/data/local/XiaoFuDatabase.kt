@@ -26,7 +26,7 @@ import com.xiaofu.daily.data.local.entity.SettingEntity
         AnomalyTagEntity::class,
         SettingEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -94,7 +94,7 @@ abstract class XiaoFuDatabase : RoomDatabase() {
         fun build(context: Context): XiaoFuDatabase =
             Room.databaseBuilder(context.applicationContext, XiaoFuDatabase::class.java, DB_NAME)
                 .addCallback(seedCallback)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
 
         /** v2：新增就医记录字段（全部可空，不影响既有记录） */
@@ -104,6 +104,15 @@ abstract class XiaoFuDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE records ADD COLUMN vet_doctor TEXT")
                 db.execSQL("ALTER TABLE records ADD COLUMN vet_diagnosis TEXT")
                 db.execSQL("ALTER TABLE records ADD COLUMN vet_cost_yuan INTEGER")
+            }
+        }
+
+        /** v3：刷牙记录补充配合度、牙膏用品、口腔状态（全部可空，旧记录保持原样） */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE records ADD COLUMN brush_cooperation INTEGER")
+                db.execSQL("ALTER TABLE records ADD COLUMN brush_toothpaste TEXT")
+                db.execSQL("ALTER TABLE records ADD COLUMN brush_mouth_status TEXT")
             }
         }
     }

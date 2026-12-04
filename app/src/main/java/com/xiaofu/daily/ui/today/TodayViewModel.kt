@@ -199,12 +199,18 @@ class TodayViewModel(private val repo: RecordRepository) : ViewModel() {
         existing: RecordEntity?,
         keepPhotoNames: List<String>,
         at: Long? = null,
+        cooperation: Int? = null,
+        toothpaste: String? = null,
+        mouthStatus: String? = null,
     ) = repo.saveBrush(
         note = note,
         occurredAt = at ?: existing?.occurredAt ?: System.currentTimeMillis(),
         newPhotoUris = photos,
         existing = existing,
         keepPhotoNames = keepPhotoNames,
+        cooperation = cooperation,
+        toothpaste = toothpaste,
+        mouthStatus = mouthStatus,
     )
 
     suspend fun setBrushCycleDays(days: Int) = repo.setBrushCycleDays(days)

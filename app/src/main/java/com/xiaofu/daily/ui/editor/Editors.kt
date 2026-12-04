@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xiaofu.daily.R
 import com.xiaofu.daily.data.local.entity.RecordEntity
+import com.xiaofu.daily.data.local.model.BrushCooperationLabels
 import com.xiaofu.daily.data.local.model.DewormKind
 import com.xiaofu.daily.data.local.model.RecordType
 import com.xiaofu.daily.data.local.model.Severity
@@ -911,6 +912,9 @@ private fun AddPhotoTile(onClick: () -> Unit) {
 fun BrushEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Long? = null, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf(record?.note ?: "") }
+    var toothpaste by remember { mutableStateOf(record?.brushToothpaste ?: "") }
+    var mouthStatus by remember { mutableStateOf(record?.brushMouthStatus ?: "") }
+    var cooperation by remember { mutableStateOf(record?.brushCooperation) }
     var occurredAt by remember { mutableStateOf(record?.occurredAt ?: initialOccurredAt ?: nowMillis()) }
     var showPicker by remember { mutableStateOf(false) }
 
@@ -952,12 +956,38 @@ fun BrushEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Lo
                     existing = record,
                     keepPhotoNames = existingPhotos,
                     at = occurredAt,
+                    cooperation = cooperation,
+                    toothpaste = toothpaste.ifBlank { null },
+                    mouthStatus = mouthStatus.ifBlank { null },
                 )
                 onBack()
             }
         },
     ) {
         PickerRow("刷牙时间", Fmt.detailTime(occurredAt)) { showPicker = true }
+
+        FormLabel("猫咪配合度", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BrushCooperationLabels.forEachIndexed { index, label ->
+                val level = index + 1
+                PillChip(
+                    text = label,
+                    selected = cooperation == level,
+                    onClick = { cooperation = if (cooperation == level) null else level },
+                )
+            }
+        }
+
+        FormLabel("牙膏用品", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextFieldBox(value = toothpaste, onValueChange = { toothpaste = it.take(40) }, placeholder = "")
+
+        FormLabel("口腔状态", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
+        NoteFieldBox(value = mouthStatus, onValueChange = { mouthStatus = it }, placeholder = "")
+
         FormLabel("照片", badge = "最多 9 张", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(
             modifier = Modifier.fillMaxWidth(),

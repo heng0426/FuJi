@@ -26,7 +26,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -40,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xiaofu.daily.R
@@ -51,6 +51,7 @@ import com.xiaofu.daily.ui.components.PillChip
 import com.xiaofu.daily.ui.components.PrimaryButton
 import com.xiaofu.daily.ui.components.RecordRow
 import com.xiaofu.daily.ui.components.RoundIconButton
+import com.xiaofu.daily.ui.components.SecondaryButton
 import com.xiaofu.daily.ui.components.TypeIcon
 import com.xiaofu.daily.ui.components.bottomBarAwarePadding
 import com.xiaofu.daily.ui.editor.EditorTarget
@@ -156,7 +157,7 @@ fun BrushScreen(
                             text = when {
                                 status.lastAt == null -> "还没有记录"
                                 status.isDue -> "该刷牙了"
-                                else -> "还差 ${status.daysUntilDue} 天"
+                                else -> "下次刷牙：${status.daysUntilDue}天后"
                             },
                             highlight = status.isDue,
                         )
@@ -184,15 +185,8 @@ fun BrushScreen(
                     )
                     Spacer(Modifier.height(14.dp))
                     PrimaryButton(text = "现在刷牙", onClick = quickRecord)
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        TextButton(onClick = { onOpenEditor(EditorTarget.Brush()) }) {
-                            Text(
-                                "详细记录（时间 / 备注 / 照片）",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = cs.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    Spacer(Modifier.height(10.dp))
+                    SecondaryButton(text = "详细记录", onClick = { onOpenEditor(EditorTarget.Brush()) })
                 }
             }
 
@@ -204,11 +198,20 @@ fun BrushScreen(
                         StatDivider()
                         StatCell(
                             "平均间隔",
-                            stats.avgIntervalDays?.let { "%.1f 天".format(it) } ?: "—",
+                            stats.avgIntervalDays?.let { "%.1f 天".format(it) } ?: "暂无数据",
                             Modifier.weight(1f),
                         )
                         StatDivider()
                         StatCell("目标周期", "${status.cycleDays} 天", Modifier.weight(1f))
+                    }
+                    if (stats.avgIntervalDays == null) {
+                        Text(
+                            "满2次记录后自动计算",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                        )
                     }
                 }
             }
@@ -258,9 +261,9 @@ fun BrushScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("每日提醒", style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
+                            Text("周期提醒", style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
                             Text(
-                                if (remindEnabled) "到周期后按设定时间通知" else "已关闭，不再主动提醒",
+                                if (remindEnabled) "到达设定间隔日按设定时间推送通知" else "已关闭，不再主动提醒",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = cs.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 1.dp),
@@ -333,6 +336,7 @@ fun BrushScreen(
                                 record = record,
                                 showDivider = index > 0,
                                 onClick = { detail = record },
+                                trailingDateTime = true,
                             )
                         }
                     }

@@ -8,6 +8,7 @@ import com.xiaofu.daily.data.local.model.DewormKind
 import com.xiaofu.daily.data.local.model.MealKind
 import com.xiaofu.daily.data.local.model.RecordType
 import com.xiaofu.daily.data.local.model.Severity
+import com.xiaofu.daily.data.local.model.brushCooperationLabel
 import com.xiaofu.daily.ui.format.Fmt
 import com.xiaofu.daily.ui.theme.SnackStyle
 import com.xiaofu.daily.ui.theme.recordStyle
@@ -88,8 +89,11 @@ fun recordDisplay(record: RecordEntity): RecordDisplay {
             fg = style.fg,
             bg = style.bg,
             title = "刷牙",
-            value = "完成一次口腔清洁",
-            subtitle = record.note,
+            value = "完成口腔清洁",
+            subtitle = listOfNotNull(
+                brushCooperationLabel(record.brushCooperation),
+                record.note?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ").ifBlank { null },
         )
 
         RecordType.VET -> RecordDisplay(

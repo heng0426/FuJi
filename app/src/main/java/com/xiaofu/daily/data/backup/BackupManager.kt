@@ -373,6 +373,9 @@ class BackupManager(
             vetDoctor = o.optStringOrNull("vet_doctor"),
             vetDiagnosis = o.optStringOrNull("vet_diagnosis"),
             vetCostYuan = o.optIntOrNull("vet_cost_yuan"),
+            brushCooperation = o.optIntOrNull("brush_cooperation"),
+            brushToothpaste = o.optStringOrNull("brush_toothpaste"),
+            brushMouthStatus = o.optStringOrNull("brush_mouth_status"),
         )
     } catch (e: JSONException) {
         throw BackupFormatException("记录数据缺少必要字段（id=${o.optLong("id")}）")
@@ -463,6 +466,9 @@ class BackupManager(
         putOpt("vet_doctor", vetDoctor)
         putOpt("vet_diagnosis", vetDiagnosis)
         putOpt("vet_cost_yuan", vetCostYuan)
+        putOpt("brush_cooperation", brushCooperation)
+        putOpt("brush_toothpaste", brushToothpaste)
+        putOpt("brush_mouth_status", brushMouthStatus)
     }
 
     private fun RecordPhotoEntity.toJson() = JSONObject().apply {

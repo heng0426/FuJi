@@ -50,6 +50,8 @@ fun RecordRow(
     onLongClick: (() -> Unit)? = null,
     selectionMode: Boolean = false,
     selected: Boolean = false,
+    /** 右侧改为两行：完整日期（年/月/日）+ 时间，用于跨天列表（口腔护理历史） */
+    trailingDateTime: Boolean = false,
 ) {
     val display = recordDisplay(record)
     val cs = MaterialTheme.colorScheme
@@ -115,12 +117,31 @@ fun RecordRow(
                     )
                 }
             }
-            Text(
-                Fmt.time(record.occurredAt),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 8.dp),
-            )
+            if (trailingDateTime) {
+                Column(
+                    modifier = Modifier.padding(start = 8.dp),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    Text(
+                        Fmt.monthDayOf(record.occurredAt),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        Fmt.time(record.occurredAt),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 1.dp),
+                    )
+                }
+            } else {
+                Text(
+                    Fmt.time(record.occurredAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
         }
     }
 }

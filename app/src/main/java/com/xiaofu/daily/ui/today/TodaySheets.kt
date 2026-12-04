@@ -65,6 +65,7 @@ import com.xiaofu.daily.data.SettingsKeys
 import com.xiaofu.daily.data.local.entity.RecordEntity
 import com.xiaofu.daily.data.local.model.MealKind
 import com.xiaofu.daily.data.local.model.RecordType
+import com.xiaofu.daily.data.local.model.brushCooperationLabel
 import com.xiaofu.daily.ui.components.BigNumberField
 import com.xiaofu.daily.ui.components.CustomTagDialog
 import com.xiaofu.daily.ui.components.DateTimePickerDialog
@@ -820,6 +821,16 @@ fun DetailSheet(
                     record.vetDiagnosis?.let { DetailRow("诊断", it, multiline = true) }
                     record.vetCostYuan?.let { DetailRow("费用", "¥$it") }
                     DetailRow("备注", record.note?.takeIf { it.isNotBlank() } ?: "无", multiline = true)
+                    RecordPhotoStrip(photos, openViewer)
+                }
+
+                RecordType.BRUSH -> {
+                    record.brushCooperation?.let { DetailRow("配合度", brushCooperationLabel(it) ?: "—") }
+                    record.brushToothpaste?.takeIf { it.isNotBlank() }?.let { DetailRow("牙膏用品", it) }
+                    record.brushMouthStatus?.takeIf { it.isNotBlank() }?.let {
+                        DetailRow("口腔状态", it, multiline = true)
+                    }
+                    record.note?.takeIf { it.isNotBlank() }?.let { DetailRow("备注", it, multiline = true) }
                     RecordPhotoStrip(photos, openViewer)
                 }
 

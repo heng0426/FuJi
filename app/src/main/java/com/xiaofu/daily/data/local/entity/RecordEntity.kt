@@ -95,4 +95,15 @@ data class RecordEntity(
     /** 费用（元），选填；不做小数，避免金额精度问题 */
     @ColumnInfo(name = "vet_cost_yuan")
     val vetCostYuan: Int? = null,
+
+    // ---- 口腔刷牙 ----
+    /** 猫咪配合度 1–5：非常抗拒 / 轻微抗拒 / 一般 / 比较配合 / 非常配合 */
+    @ColumnInfo(name = "brush_cooperation")
+    val brushCooperation: Int? = null,
+    /** 牙膏用品（品牌 / 类型） */
+    @ColumnInfo(name = "brush_toothpaste")
+    val brushToothpaste: String? = null,
+    /** 口腔状态说明（牙结石、牙龈红肿等） */
+    @ColumnInfo(name = "brush_mouth_status")
+    val brushMouthStatus: String? = null,
 )

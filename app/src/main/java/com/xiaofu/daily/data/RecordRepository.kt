@@ -9,6 +9,7 @@ import com.xiaofu.daily.data.local.entity.AnomalyTagEntity
 import com.xiaofu.daily.data.local.entity.RecordEntity
 import com.xiaofu.daily.data.local.entity.RecordPhotoEntity
 import com.xiaofu.daily.data.local.entity.SettingEntity
+import com.xiaofu.daily.data.local.model.BrushCooperationLabels
 import com.xiaofu.daily.data.local.model.DewormKind
 import com.xiaofu.daily.data.local.model.MealKind
 import com.xiaofu.daily.data.local.model.RecordType
@@ -286,17 +287,23 @@ class RecordRepository(
         putSetting(SettingsKeys.BRUSH_REMIND_HOUR, hour.coerceIn(0, 23).toString())
     }
 
-    /** 刷牙记录：只写时间、备注与照片，复用通用照片表 */
+    /** 刷牙记录：写时间、配合度、牙膏/口腔状态、备注与照片，复用通用照片表 */
     suspend fun saveBrush(
         note: String?,
         occurredAt: Long,
         newPhotoUris: List<Uri>,
         existing: RecordEntity? = null,
         keepPhotoNames: List<String> = emptyList(),
+        cooperation: Int? = null,
+        toothpaste: String? = null,
+        mouthStatus: String? = null,
     ): Long {
         val record = (existing ?: base(RecordType.BRUSH, occurredAt)).copy(
             occurredAt = occurredAt,
             note = note,
+            brushCooperation = cooperation?.coerceIn(1, BrushCooperationLabels.size),
+            brushToothpaste = toothpaste?.takeIf { it.isNotBlank() },
+            brushMouthStatus = mouthStatus?.takeIf { it.isNotBlank() },
             updatedAt = now(),
         )
         val id = if (existing == null) recordDao.insert(record) else {

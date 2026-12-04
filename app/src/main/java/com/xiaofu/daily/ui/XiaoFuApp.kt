@@ -352,7 +352,13 @@ fun XiaoFuApp() {
                     showBrush = false
                     brushOnTop = false
                 },
-                onOpenEditor = { editor = it },
+                // 下层已有「记录刷牙」时：打卡直接回到那一页（不丢已填内容）；
+                // 编辑某条历史记录才替换成对应的表单
+                onOpenEditor = { target ->
+                    val keepExisting = target.record == null && editor is EditorTarget.Brush
+                    if (!keepExisting) editor = target
+                    brushOnTop = false
+                },
                 onMessage = onMessage,
             )
         } else if (current == null) {

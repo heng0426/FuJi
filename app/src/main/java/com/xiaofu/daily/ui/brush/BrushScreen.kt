@@ -51,7 +51,6 @@ import com.xiaofu.daily.ui.components.PillChip
 import com.xiaofu.daily.ui.components.PrimaryButton
 import com.xiaofu.daily.ui.components.RecordRow
 import com.xiaofu.daily.ui.components.RoundIconButton
-import com.xiaofu.daily.ui.components.SecondaryButton
 import com.xiaofu.daily.ui.components.TypeIcon
 import com.xiaofu.daily.ui.components.bottomBarAwarePadding
 import com.xiaofu.daily.ui.editor.EditorTarget
@@ -97,19 +96,8 @@ fun BrushScreen(
         remindHour = vm.brushRemindHour()
     }
 
-    // 两步完成一次记录：进入模块 → 点「现在刷牙」
-    val quickRecord: () -> Unit = {
-        scope.launch {
-            vm.saveBrush(
-                note = null,
-                photos = emptyList(),
-                existing = null,
-                keepPhotoNames = emptyList(),
-                at = System.currentTimeMillis(),
-            )
-            onMessage("已记录一次刷牙")
-        }
-    }
+    // 两步完成一次记录：进入模块 → 点「刷牙打卡」进填写页
+    val checkIn: () -> Unit = { onOpenEditor(EditorTarget.Brush()) }
 
     // 与编辑页一致：让出状态栏/刘海区域，背景仍铺满整屏（含状态栏背后）
     Column(
@@ -184,9 +172,7 @@ fun BrushScreen(
                         color = cs.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(14.dp))
-                    PrimaryButton(text = "现在刷牙", onClick = quickRecord)
-                    Spacer(Modifier.height(10.dp))
-                    SecondaryButton(text = "详细记录", onClick = { onOpenEditor(EditorTarget.Brush()) })
+                    PrimaryButton(text = "刷牙打卡", onClick = checkIn)
                 }
             }
 

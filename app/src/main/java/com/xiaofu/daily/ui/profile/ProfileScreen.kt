@@ -205,12 +205,7 @@ fun ProfileScreen(
                         value = themeMode.label,
                         onClick = { showTheme = true },
                     )
-                    SettingRow(
-                        iconRes = R.drawable.ic_ms_settings,
-                        title = "底栏参数",
-                        value = "临时",
-                        onClick = onOpenNavTuning,
-                    )
+                    // 临时「底栏参数」调试入口已隐藏，保留 NavTuningPanel 实现以备后续复调
                     SettingRow(
                         iconRes = R.drawable.ic_ms_info,
                         title = "关于",

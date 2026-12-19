@@ -74,13 +74,7 @@
             android:name=".widget.WidgetActionReceiver"
             android:exported="false" />
 
-        <!-- 应用内升级：PackageInstaller 会话结果回调（仅本应用内） -->
-        <receiver
-            android:name=".update.InstallResultReceiver"
-            android:exported="false" />
-
-        <!-- 把已校验的安装包以 content:// 交给系统安装器；
-             部分 ROM 拦截 PackageInstaller 会话安装，这里提供可手动触发的等效路径 -->
+        <!-- 把已校验的安装包以 content:// 交给系统安装器（前台 Activity ACTION_VIEW） -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

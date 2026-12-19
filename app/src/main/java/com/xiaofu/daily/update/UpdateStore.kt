@@ -1,12 +1,14 @@
 package com.xiaofu.daily.update
 
+import android.annotation.SuppressLint
 import android.content.Context
 
 /**
  * 升级相关的轻量状态。
  *
- * 用 SharedPreferences 而不是 Room：安装结果回调发生在 BroadcastReceiver 里，
- * 进程可能随时被系统回收，同步读写更稳；这些数据也不属于业务数据，不参与备份。
+ * 用 SharedPreferences 而不是 Room：不参与业务数据备份。
+ * 涉及安装交接（pending / clearKnown / clearSkipped / clearLastNotified）的写入使用 commit()，
+ * 避免安装替换或杀进程瞬间丢失状态。
  */
 object UpdateStore {
 
@@ -14,13 +16,15 @@ object UpdateStore {
 
     private const val KEY_NOTIFY_ENABLED = "notify_enabled"
     private const val KEY_SKIPPED_VERSION = "skipped_version"
+    private const val KEY_LAST_NOTIFIED_VERSION = "last_notified_version"
     private const val KEY_LAST_CHECK_AT = "last_check_at"
-    private const val KEY_KNOWN_CODE = "known_version_code"
-    private const val KEY_KNOWN_NAME = "known_version_name"
+    private const val KEY_KNOWN_MANIFEST = "known_manifest_json"
     private const val KEY_PENDING_INSTALL = "pending_install_version"
-    private const val KEY_INSTALL_ERROR = "install_error"
-    private const val KEY_INSTALL_ERROR_ROM_BLOCKED = "install_error_rom_blocked"
     private const val KEY_LAST_BACKUP_KEY = "last_backup_key"
+    private const val KEY_PREFERRED_CHANNEL = "preferred_channel"
+
+    const val CHANNEL_DIRECT = "direct"
+    const val CHANNEL_API = "api"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -43,8 +47,23 @@ object UpdateStore {
         prefs(context).edit().putLong(KEY_SKIPPED_VERSION, versionCode).apply()
     }
 
+    @SuppressLint("ApplySharedPref")
     fun clearSkipped(context: Context) {
-        prefs(context).edit().remove(KEY_SKIPPED_VERSION).apply()
+        prefs(context).edit().remove(KEY_SKIPPED_VERSION).commit()
+    }
+
+    // ---- 同一版本只发一次提醒通知 ----
+
+    fun lastNotifiedVersion(context: Context): Long =
+        prefs(context).getLong(KEY_LAST_NOTIFIED_VERSION, -1L)
+
+    fun setLastNotifiedVersion(context: Context, versionCode: Long) {
+        prefs(context).edit().putLong(KEY_LAST_NOTIFIED_VERSION, versionCode).apply()
+    }
+
+    @SuppressLint("ApplySharedPref")
+    fun clearLastNotifiedVersion(context: Context) {
+        prefs(context).edit().remove(KEY_LAST_NOTIFIED_VERSION).commit()
     }
 
     // ---- 最近一次检查 ----
@@ -55,38 +74,49 @@ object UpdateStore {
 
     fun lastCheckAt(context: Context): Long = prefs(context).getLong(KEY_LAST_CHECK_AT, 0L)
 
-    // ---- 已知的新版本（提醒关掉后，关于页仍能显示"有新版本"） ----
+    // ---- 已知的新版本完整清单（跨进程重启保留） ----
 
-    fun setKnown(context: Context, versionCode: Long, versionName: String) {
+    fun saveKnownManifest(context: Context, manifest: UpdateManifest) {
         prefs(context).edit()
-            .putLong(KEY_KNOWN_CODE, versionCode)
-            .putString(KEY_KNOWN_NAME, versionName)
+            .putString(KEY_KNOWN_MANIFEST, manifest.toJsonString())
             .apply()
     }
 
-    fun knownVersionCode(context: Context): Long = prefs(context).getLong(KEY_KNOWN_CODE, -1L)
-
-    fun knownVersionName(context: Context): String? =
-        prefs(context).getString(KEY_KNOWN_NAME, null)
-
-    fun clearKnown(context: Context) {
-        prefs(context).edit().remove(KEY_KNOWN_CODE).remove(KEY_KNOWN_NAME).apply()
+    fun loadKnownManifest(context: Context): UpdateManifest? {
+        val raw = prefs(context).getString(KEY_KNOWN_MANIFEST, null) ?: return null
+        return runCatching { UpdateManifest.parse(raw) }.getOrNull()
     }
 
-    // ---- 安装结果交接：发起安装 → 进程可能被杀 → 下次启动消费 ----
+    @SuppressLint("ApplySharedPref")
+    fun clearKnown(context: Context) {
+        prefs(context).edit().remove(KEY_KNOWN_MANIFEST).commit()
+    }
 
+    // ---- 安装交接：发起安装 → 进程被替换 → 下次启动消费 ----
+
+    @SuppressLint("ApplySharedPref")
     fun setPendingInstall(context: Context, versionCode: Long) {
         prefs(context).edit()
             .putLong(KEY_PENDING_INSTALL, versionCode)
-            .remove(KEY_INSTALL_ERROR)
-            .apply()
+            .commit()
     }
 
+    @SuppressLint("ApplySharedPref")
     fun clearPendingInstall(context: Context) {
-        prefs(context).edit().remove(KEY_PENDING_INSTALL).apply()
+        prefs(context).edit().remove(KEY_PENDING_INSTALL).commit()
     }
 
     fun pendingInstall(context: Context): Long = prefs(context).getLong(KEY_PENDING_INSTALL, -1L)
+
+    @SuppressLint("ApplySharedPref")
+    fun clearAfterUpgradeSuccess(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_PENDING_INSTALL)
+            .remove(KEY_KNOWN_MANIFEST)
+            .remove(KEY_SKIPPED_VERSION)
+            .remove(KEY_LAST_NOTIFIED_VERSION)
+            .commit()
+    }
 
     // ---- 升级前备份去重：同一天对同一版本只备份一次 ----
 
@@ -97,25 +127,12 @@ object UpdateStore {
         prefs(context).edit().putString(KEY_LAST_BACKUP_KEY, key).apply()
     }
 
-    /** 安装失败信息；[romBlocked] 表示拦截来自系统/厂商安装器，重试通常无效 */
-    data class InstallError(val message: String, val romBlocked: Boolean)
+    // ---- 清单通道记忆（避免在屏蔽 github.com 的网络下每次干等超时） ----
 
-    fun setInstallError(context: Context, message: String, romBlocked: Boolean = false) {
-        prefs(context).edit()
-            .putString(KEY_INSTALL_ERROR, message)
-            .putBoolean(KEY_INSTALL_ERROR_ROM_BLOCKED, romBlocked)
-            .apply()
-    }
+    fun preferredChannel(context: Context): String =
+        prefs(context).getString(KEY_PREFERRED_CHANNEL, CHANNEL_DIRECT) ?: CHANNEL_DIRECT
 
-    /** 取出并清空安装失败信息，保证只提示一次 */
-    fun consumeInstallError(context: Context): InstallError? {
-        val prefs = prefs(context)
-        val message = prefs.getString(KEY_INSTALL_ERROR, null) ?: return null
-        val romBlocked = prefs.getBoolean(KEY_INSTALL_ERROR_ROM_BLOCKED, false)
-        prefs.edit()
-            .remove(KEY_INSTALL_ERROR)
-            .remove(KEY_INSTALL_ERROR_ROM_BLOCKED)
-            .apply()
-        return InstallError(message, romBlocked)
+    fun setPreferredChannel(context: Context, channel: String) {
+        prefs(context).edit().putString(KEY_PREFERRED_CHANNEL, channel).apply()
     }
 }

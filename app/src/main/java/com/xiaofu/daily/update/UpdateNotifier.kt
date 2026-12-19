@@ -43,15 +43,6 @@ object UpdateNotifier {
         )
     }
 
-    fun notifyInstallFailed(context: Context, message: String) {
-        post(
-            context = context,
-            id = UpdateConfig.FAILED_NOTIFICATION_ID,
-            title = "更新未完成",
-            text = message,
-        )
-    }
-
     fun cancel(context: Context) {
         runCatching { NotificationManagerCompat.from(context).cancel(UpdateConfig.NOTIFICATION_ID) }
     }

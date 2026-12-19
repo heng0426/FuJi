@@ -8,31 +8,52 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 升级业务编排：检查 → 下载 → 校验。不持有 UI 状态，Worker 与界面共用。
+ * 升级业务编排：检查 → 缓存校验 → 下载 → 校验。不持有 UI 状态，Worker 与界面共用。
  */
 class UpdateRepository(private val context: Context) {
 
-    private val downloader = ApkDownloader(context)
-
-    /**
-     * 检查有没有比当前安装更新的版本。
-     * @return 有更新时返回清单；已是最新或系统版本过低时返回 null
-     */
-    suspend fun check(): UpdateManifest? {
-        val manifest = UpdateChecker.fetch()
-        if (manifest.minSdk > Build.VERSION.SDK_INT) return null
-        return if (manifest.versionCode > currentVersionCode()) manifest else null
+    sealed interface CheckResult {
+        data object UpToDate : CheckResult
+        data class Incompatible(val manifest: UpdateManifest) : CheckResult
+        data class Available(val manifest: UpdateManifest) : CheckResult
     }
 
-    /** 下载并按清单校验；失败抛 [UpdateException] */
+    private val downloader = ApkDownloader(context)
+
+    suspend fun check(): CheckResult {
+        val manifest = UpdateChecker.fetch(context)
+        return evaluateManifest(manifest, currentVersionCode(), Build.VERSION.SDK_INT)
+    }
+
+    /** 校验本地缓存 APK；通过返回文件，不通过则删除损坏文件并返回 null */
+    suspend fun verifyCached(manifest: UpdateManifest): File? = withContext(Dispatchers.IO) {
+        val cached = ApkInstaller.cachedApkFile(context)
+        if (!cached.isFile || cached.length() != manifest.sizeBytes) return@withContext null
+        val ok = runCatching { ApkVerifier.verify(context, cached, manifest) }.isSuccess
+        if (ok) {
+            cached
+        } else {
+            cached.delete()
+            null
+        }
+    }
+
+    /** 下载并按清单校验；校验失败会清理缓存与分片，便于下次干净重下 */
     suspend fun downloadAndVerify(
         manifest: UpdateManifest,
-        onProgress: (Int) -> Unit,
+        onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit,
         onVerify: () -> Unit = {},
     ): File = withContext(Dispatchers.IO) {
-        val file = downloader.download(manifest.downloadUrls(), manifest.sizeBytes, onProgress)
+        val file = downloader.download(manifest, onProgress)
         onVerify()
-        ApkVerifier.verify(context, file, manifest)
+        try {
+            ApkVerifier.verify(context, file, manifest)
+        } catch (t: Throwable) {
+            file.delete()
+            ApkInstaller.partApkFile(context).delete()
+            ApkInstaller.partMetaFile(context).delete()
+            throw t
+        }
         file
     }
 
@@ -48,17 +69,23 @@ class UpdateRepository(private val context: Context) {
         if (saved != null) UpdateStore.setLastBackupKey(context, key)
     }
 
-    fun currentVersionCode(): Long = runCatching {
-        @Suppress("DEPRECATION")
-        context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
-    }.getOrDefault(0L)
+    fun currentVersionCode(): Long = ApkInstaller.currentVersionCode(context)
 
-    fun currentVersionName(): String = runCatching {
-        @Suppress("DEPRECATION")
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-    }.getOrDefault("")
+    fun currentVersionName(): String = ApkInstaller.currentVersionName(context)
 
     fun clearDownloadCache() {
-        UpdateConfig.cacheDir(context).deleteRecursively()
+        ApkInstaller.clearCache(context)
+    }
+
+    companion object {
+        internal fun evaluateManifest(
+            manifest: UpdateManifest,
+            installedVersionCode: Long,
+            deviceSdk: Int,
+        ): CheckResult = when {
+            manifest.versionCode <= installedVersionCode -> CheckResult.UpToDate
+            manifest.minSdk > deviceSdk -> CheckResult.Incompatible(manifest)
+            else -> CheckResult.Available(manifest)
+        }
     }
 }

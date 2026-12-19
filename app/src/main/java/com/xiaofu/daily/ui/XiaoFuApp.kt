@@ -201,9 +201,10 @@ fun XiaoFuApp() {
 
     // 升级：检查结果、安装失败/成功提示、通知点击进入
     val updateState by UpdateManager.state.collectAsState()
+    val updateProgressHidden by UpdateManager.progressHidden.collectAsState()
     val permissionLauncherForUpdate = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
-    ) { UpdateManager.installAfterPermission() }
+    ) { UpdateManager.installAfterPermission(context) }
     LaunchedEffect(Unit) {
         UpdateManager.consumeStartupMessage()?.let(onMessage)
         // 安装未完成等非阻断信息走轻提示，不再弹模态框
@@ -397,17 +398,20 @@ fun XiaoFuApp() {
         }
         PhotoViewerHostOverlay()
         val upgrade = updateState
-        if (upgrade is UpdateState.Available || upgrade is UpdateState.Working ||
+        val showWorkingDialog = upgrade is UpdateState.Working && !updateProgressHidden
+        if (upgrade is UpdateState.Available || showWorkingDialog ||
             upgrade is UpdateState.NeedsPermission || upgrade is UpdateState.Failed
         ) {
             UpdateDialog(
                 state = upgrade,
-                onInstall = { UpdateManager.install(it) },
+                onInstall = { UpdateManager.install(it, context) },
                 onLater = { UpdateManager.dismiss() },
                 onSkip = { UpdateManager.skip() },
+                onCancel = { UpdateManager.cancelDownload() },
+                onHideProgress = { UpdateManager.hideProgress() },
                 onRetry = {
                     val manifest = (upgrade as? UpdateState.Failed)?.manifest
-                    if (manifest != null) UpdateManager.install(manifest) else UpdateManager.check()
+                    if (manifest != null) UpdateManager.install(manifest, context) else UpdateManager.check()
                 },
                 onManualInstall = { UpdateManager.installManually() },
                 onOpenPermission = {

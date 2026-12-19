@@ -1,5 +1,6 @@
 package com.xiaofu.daily.ui.update
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,12 +51,13 @@ fun AboutSheet(
     onToggleNotify: (Boolean) -> Unit,
     onCheck: () -> Unit,
     onInstall: (UpdateManifest) -> Unit,
+    onShowProgress: () -> Unit,
     onManualInstall: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val checking = state is UpdateState.Checking
+    val busy = state is UpdateState.Checking || state is UpdateState.Working
     val pending = known?.takeIf { it.versionCode > currentVersionCode }
     val lastCheckLabel = if (lastCheckAt <= 0L) {
         "尚未检查"
@@ -117,7 +119,7 @@ fun AboutSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .then(if (checking) Modifier else Modifier.clickable(onClick = onCheck))
+                    .then(if (busy) Modifier else Modifier.clickable(onClick = onCheck))
                     .padding(vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -172,20 +174,27 @@ fun AboutSheet(
                 )
             }
 
-            if (pending != null) {
+            if (state is UpdateState.Working && state.canCancel) {
+                Column(Modifier.padding(top = 18.dp)) {
+                    PrimaryButton(
+                        text = "查看下载进度（${state.progress}%）",
+                        onClick = onShowProgress,
+                    )
+                }
+            } else if (pending != null) {
                 Column(Modifier.padding(top = 18.dp)) {
                     PrimaryButton(
                         text = "更新到 ${pending.versionName}",
                         onClick = { onInstall(pending) },
                     )
-                    // 安装包已在本地时给出不打扰的旁路：ROM 拦截应用内安装时可从这里手动装
-                    if (manualReady) {
+                    // 仅 Android 10+ 且本地已有缓存时提供导出兜底
+                    if (manualReady && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         TextButton(
                             onClick = onManualInstall,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                "手动安装（安装包已下载）",
+                                "导出安装包到下载目录",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = cs.onSurfaceVariant,
                             )
@@ -200,9 +209,11 @@ fun AboutSheet(
 private fun statusText(state: UpdateState, pending: UpdateManifest?): String = when (state) {
     is UpdateState.Checking -> "检查中…"
     is UpdateState.UpToDate -> "已是最新"
+    is UpdateState.Incompatible -> "需更高系统版本"
     is UpdateState.Available -> "发现 ${state.manifest.versionName}"
-    is UpdateState.Working -> state.phase
+    is UpdateState.Working -> if (state.phase == "正在下载") "下载中 ${state.progress}%" else state.phase
     is UpdateState.NeedsPermission -> "待授权"
+    is UpdateState.Installing -> "安装中…"
     is UpdateState.Failed -> "失败，可重试"
     else -> pending?.let { "可更新 ${it.versionName}" } ?: " "
 }

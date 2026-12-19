@@ -43,8 +43,13 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // App 内写入记录或改档案后，回到桌面时小组件与最新数据一致
         WidgetUpdater.refreshAllAsync(this)
-        // 授权页返回后兜底继续安装（部分 ROM 不派发 ActivityResult）
-        UpdateManager.onAppResumed()
+        // 授权返回后自动继续、安装返回后以版本号判定结果
+        UpdateManager.onAppResumed(this)
+    }
+
+    override fun onDestroy() {
+        UpdateManager.detachActivity(this)
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -55,7 +60,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        handleUpdateIntent(intent)
+        UpdateManager.attachActivity(this)
+        if (savedInstanceState == null) {
+            handleUpdateIntent(intent)
+        }
         enableEdgeToEdge()
         // 跨零点后准时刷新小组件；WorkManager 会在重启后保留任务
         WidgetRefreshScheduler.scheduleMidnightRefresh(this)

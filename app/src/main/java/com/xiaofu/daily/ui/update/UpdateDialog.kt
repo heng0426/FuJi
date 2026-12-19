@@ -1,7 +1,10 @@
 package com.xiaofu.daily.ui.update
 
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -24,14 +27,17 @@ import com.xiaofu.daily.update.UpdateState
 
 /**
  * 升级弹窗：按状态切换内容。
- * 不做强制更新，最低限度保留「稍后」与「跳过此版本」。
+ * 不做强制更新；下载中支持「后台继续」与「取消」。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UpdateDialog(
     state: UpdateState,
     onInstall: (UpdateManifest) -> Unit,
     onLater: () -> Unit,
     onSkip: () -> Unit,
+    onCancel: () -> Unit,
+    onHideProgress: () -> Unit,
     onRetry: () -> Unit,
     onManualInstall: () -> Unit,
     onOpenPermission: () -> Unit,
@@ -69,9 +75,9 @@ fun UpdateDialog(
                 }
             },
             dismissButton = {
-                Row {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     TextButton(onClick = onSkip) {
-                        Text("跳过此版本", color = cs.onSurfaceVariant)
+                        Text("跳过", color = cs.onSurfaceVariant)
                     }
                     TextButton(onClick = onLater) {
                         Text("稍后", color = cs.onSurfaceVariant)
@@ -81,7 +87,7 @@ fun UpdateDialog(
         )
 
         is UpdateState.Working -> AlertDialog(
-            onDismissRequest = { },
+            onDismissRequest = { if (state.canCancel) onHideProgress() },
             containerColor = cs.surface,
             shape = shape,
             title = {
@@ -94,30 +100,51 @@ fun UpdateDialog(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LinearProgressIndicator(
-                        progress = { state.progress.coerceIn(0, 100) / 100f },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = cs.primary,
-                        trackColor = cs.surfaceVariant,
-                    )
-                    Text(
-                        when (state.phase) {
-                            "正在下载" -> "${state.phase} ${state.progress}%"
-                            else -> state.phase
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = cs.onSurfaceVariant,
-                    )
                     if (state.phase == "正在下载") {
+                        LinearProgressIndicator(
+                            progress = { state.progress.coerceIn(0, 100) / 100f },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = cs.primary,
+                            trackColor = cs.surfaceVariant,
+                        )
                         Text(
-                            "约 20 MB，请保持网络通畅",
+                            "${formatSize(state.downloadedBytes)} / ${formatSize(state.totalBytes)} · ${state.progress}%",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurfaceVariant,
+                        )
+                        Text(
+                            "支持断点续传，可后台继续或随时取消",
                             style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = cs.primary,
+                            trackColor = cs.surfaceVariant,
+                        )
+                        Text(
+                            state.phase,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = cs.onSurfaceVariant,
                         )
                     }
                 }
             },
-            confirmButton = { },
+            confirmButton = {
+                if (state.canCancel) {
+                    TextButton(onClick = onHideProgress) {
+                        Text("后台继续", color = cs.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            dismissButton = {
+                if (state.canCancel) {
+                    TextButton(onClick = onCancel) {
+                        Text("取消", color = cs.onSurfaceVariant)
+                    }
+                }
+            },
         )
 
         is UpdateState.NeedsPermission -> AlertDialog(
@@ -135,7 +162,7 @@ fun UpdateDialog(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "安装包已下载并校验通过。系统要求先允许「小福日常」安装应用：",
+                        "系统要求先允许「小福日常」安装应用，授权后会自动继续更新：",
                         style = MaterialTheme.typography.bodyMedium,
                         color = cs.onSurfaceVariant,
                     )
@@ -169,46 +196,38 @@ fun UpdateDialog(
             shape = shape,
             title = {
                 Text(
-                    if (state.romBlocked) "这个机型需要手动安装" else "更新未完成",
+                    "更新未完成",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = cs.onSurface,
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        state.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = cs.onSurfaceVariant,
-                    )
-                    if (state.romBlocked) {
-                        Text(
-                            "系统安装器不接受应用内发起的安装，但安装包本身是完好的。保存到下载目录后用文件管理器打开即可正常安装，数据保留。",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = cs.onSurfaceVariant,
-                        )
-                    }
-                }
+                Text(
+                    state.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant,
+                )
             },
             confirmButton = {
-                TextButton(
-                    onClick = if (state.romBlocked) onManualInstall else onRetry,
-                ) {
+                TextButton(onClick = onRetry) {
                     Text(
-                        when {
-                            state.romBlocked -> "保存并打开"
-                            state.manifest != null -> "重试"
-                            else -> "重新检查"
-                        },
+                        if (state.manifest != null) "重试" else "重新检查",
                         color = cs.primary,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
             },
             dismissButton = {
-                TextButton(onClick = onClose) {
-                    Text("关闭", color = cs.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (state.canManualExport && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        TextButton(onClick = onManualInstall) {
+                            Text("导出安装包", color = cs.onSurfaceVariant)
+                        }
+                    }
+                    TextButton(onClick = onClose) {
+                        Text("关闭", color = cs.onSurfaceVariant)
+                    }
                 }
             },
         )

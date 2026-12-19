@@ -1,7 +1,10 @@
 package com.xiaofu.daily.update
 
+import android.content.Context
 import android.os.Build
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -11,42 +14,73 @@ import org.json.JSONObject
 /**
  * 拉取并解析版本清单；只做网络与格式，不做版本比较。
  *
- * 两条通道，按可用性自动回落：
- * 1. `github.com/<repo>/releases/latest/download/update.json` —— 网络通畅时最快，不消耗 API 配额；
- * 2. `api.github.com/repos/<repo>/releases/latest` —— 国内网络常屏蔽 github.com，
- *    但 api.github.com 与 objects.githubusercontent.com 一般可达，按资产名取清单与安装包。
+ * 两条通道按上次成功结果排序（记住可用通道，避免在屏蔽 github.com 的网络下每次干等 6 秒超时）：
+ * 1. 直连：`github.com/<repo>/releases/latest/download/update.json` + [UpdateConfig.MANIFEST_MIRRORS]；
+ * 2. API 回落：`api.github.com/repos/<repo>/releases/latest`。
  */
 object UpdateChecker {
 
-    private const val MAX_MANIFEST_BYTES = 256 * 1024
-    private const val API_LATEST =
-        "https://api.github.com/repos/heng0426/FuJi/releases/latest"
+    internal const val MAX_MANIFEST_BYTES = 256 * 1024
 
-    suspend fun fetch(): UpdateManifest = withContext(Dispatchers.IO) {
+    suspend fun fetch(context: Context): UpdateManifest = fetch(
+        preferredChannel = UpdateStore.preferredChannel(context),
+        onChannelSuccess = { UpdateStore.setPreferredChannel(context, it) },
+    )
+
+    suspend fun fetch(
+        preferredChannel: String,
+        onChannelSuccess: (String) -> Unit = {},
+    ): UpdateManifest = withContext(Dispatchers.IO) {
         var lastError: Throwable? = null
-
-        for (url in listOf(UpdateConfig.MANIFEST_URL) + UpdateConfig.MANIFEST_MIRRORS) {
+        for (channel in channelOrder(preferredChannel)) {
             try {
-                return@withContext UpdateManifest.parse(readText(url, "application/json"))
+                val manifest = when (channel) {
+                    UpdateStore.CHANNEL_API -> fetchViaApi()
+                    else -> fetchDirect()
+                }
+                onChannelSuccess(channel)
+                return@withContext manifest
             } catch (t: Throwable) {
                 lastError = t
             }
         }
-
-        try {
-            return@withContext fetchViaApi()
-        } catch (t: Throwable) {
-            lastError = t
-        }
-
         throw UpdateException(
             (lastError as? UpdateException)?.message ?: "检查更新失败，请稍后重试",
             lastError,
         )
     }
 
+    internal fun channelOrder(preferredChannel: String): List<String> =
+        if (preferredChannel == UpdateStore.CHANNEL_API) {
+            listOf(UpdateStore.CHANNEL_API, UpdateStore.CHANNEL_DIRECT)
+        } else {
+            listOf(UpdateStore.CHANNEL_DIRECT, UpdateStore.CHANNEL_API)
+        }
+
+    private fun fetchDirect(): UpdateManifest {
+        var lastError: Throwable? = null
+        for (url in listOf(UpdateConfig.MANIFEST_URL) + UpdateConfig.MANIFEST_MIRRORS) {
+            try {
+                return UpdateManifest.parse(readText(url, "application/json"))
+            } catch (t: Throwable) {
+                lastError = t
+            }
+        }
+        throw (lastError as? UpdateException)
+            ?: UpdateException(lastError?.message ?: "检查更新失败，请稍后重试", lastError)
+    }
+
     private fun fetchViaApi(): UpdateManifest {
-        val release = runCatching { JSONObject(readText(API_LATEST, "application/vnd.github+json")) }
+        val releaseJson = readText(UpdateConfig.API_LATEST, "application/vnd.github+json")
+        val (manifestUrl, apkUrl) = parseApiRelease(releaseJson)
+        val manifest = UpdateManifest.parse(readText(manifestUrl, "application/octet-stream"))
+        // 清单来自 API 说明 github.com 不可达，安装包也优先走 API 资产地址
+        return manifest.copy(apiAssetUrl = apkUrl)
+    }
+
+    /** 解析 GitHub Release JSON，返回 (update.json 资产 URL, xiaofu.apk 资产 URL?) */
+    internal fun parseApiRelease(releaseJson: String): Pair<String, String?> {
+        val release = runCatching { JSONObject(releaseJson) }
             .getOrElse { throw UpdateException("版本信息格式无效") }
         val assets = release.optJSONArray("assets") ?: throw UpdateException("版本信息缺少资源列表")
 
@@ -59,14 +93,24 @@ object UpdateChecker {
                 "xiaofu.apk" -> apkAssetUrl = asset.optString("url")
             }
         }
-
         val manifestUrl = manifestAssetUrl?.takeIf { it.startsWith("https://") }
             ?: throw UpdateException("发布资源缺少 update.json")
-        val manifest = UpdateManifest.parse(readText(manifestUrl, "application/octet-stream"))
-
-        // 清单来自 API 说明 github.com 不可达，安装包也走 API 资产地址，避免再等一次超时
         val apkUrl = apkAssetUrl?.takeIf { it.startsWith("https://") }
-        return manifest.copy(apiAssetUrl = apkUrl)
+        return manifestUrl to apkUrl
+    }
+
+    internal fun readBoundedUtf8(input: InputStream, maxBytes: Int): String {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) throw UpdateException("版本清单过大，已中止解析")
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray().toString(Charsets.UTF_8)
     }
 
     private fun readText(url: String, accept: String): String {
@@ -81,19 +125,15 @@ object UpdateChecker {
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw UpdateException("检查更新失败（HTTP $code）")
-            val stream = connection.inputStream
-            val bytes = stream.use { input ->
-                val buffer = ByteArray(MAX_MANIFEST_BYTES)
-                var total = 0
-                while (total < buffer.size) {
-                    val read = input.read(buffer, total, buffer.size - total)
-                    if (read <= 0) break
-                    total += read
-                }
-                buffer.copyOf(total)
+            if (code == 403 &&
+                (connection.getHeaderField("X-RateLimit-Remaining") == "0" || url.contains("api.github.com"))
+            ) {
+                throw UpdateException("检查更新过于频繁，请稍后重试")
             }
-            return bytes.toString(Charsets.UTF_8)
+            if (code !in 200..299) throw UpdateException("检查更新失败（HTTP $code）")
+            return connection.inputStream.use { input ->
+                readBoundedUtf8(input, MAX_MANIFEST_BYTES)
+            }
         } catch (e: UpdateException) {
             throw e
         } catch (e: IOException) {

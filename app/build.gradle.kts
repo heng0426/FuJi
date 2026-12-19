@@ -2,6 +2,7 @@
 
 import java.security.MessageDigest
 import java.time.LocalDate
+import java.util.Locale
 import java.util.Properties
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
@@ -32,13 +33,18 @@ val appChangelog = appVersion.getProperty("changelog", "")
     .split("|")
     .map { it.trim() }
     .filter { it.isNotEmpty() }
+val appMirrors = appVersion.getProperty("mirrors", "")
+    .split("|")
+    .map { it.trim() }
+    .filter { it.startsWith("https://") }
 
 // 签名配置不入库：keystore.properties 与 .jks 均在本机/离线备份中
 val keystoreFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
     if (keystoreFile.exists()) keystoreFile.reader(Charsets.UTF_8).use { load(it) }
 }
-val hasReleaseKey = keystoreFile.exists() && !keystoreProps.getProperty("storeFile").isNullOrBlank()
+val releaseStorePath = keystoreProps.getProperty("storeFile")?.trim().orEmpty()
+val hasReleaseKey = keystoreFile.exists() && releaseStorePath.isNotEmpty() && file(releaseStorePath).isFile
 
 android {
     namespace = "com.xiaofu.daily"
@@ -47,12 +53,16 @@ android {
     defaultConfig {
         applicationId = "com.xiaofu.daily"
         minSdk = appMinSdk
-        // MIUI/HyperOS 的安装器在"会话安装"（应用内更新）时会校验 targetSdk：
-        // targetSdk 高于设备系统版本会被静默拦截（日志：blocked session install because sdk version too low），
-        // 且该拦截与"安装未知应用"权限无关。个人自用且不上架，取 34 换取升级可用性。
+        // 保持 targetSdk = 34 以兼容 MIUI/HyperOS 侧载与自更新安装器策略
+        // （配合前台 Activity ACTION_VIEW + FileProvider 实测在小米 11 可正常拉起安装页）
         targetSdk = 34
         versionCode = appVersionCode
         versionName = appVersionName
+        buildConfigField(
+            "String",
+            "UPDATE_REPO",
+            "\"${appRepo.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+        )
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -84,9 +94,18 @@ android {
                         "请从离线备份恢复 xiaofu-release.jks 后再出包。",
                 )
             }
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
     }
 
     // 迁移测试需要使用导出的 schema 快照
@@ -135,6 +154,12 @@ abstract class ReleaseArtifactsTask : DefaultTask() {
     abstract val changelog: ListProperty<String>
 
     @get:Input
+    abstract val mirrors: ListProperty<String>
+
+    @get:Input
+    abstract val releaseNotesExists: Property<Boolean>
+
+    @get:Input
     abstract val signingReady: Property<Boolean>
 
     @get:InputFile
@@ -153,9 +178,18 @@ abstract class ReleaseArtifactsTask : DefaultTask() {
     fun generate() {
         if (!signingReady.get()) {
             throw GradleException(
-                "缺少 keystore.properties 或 storeFile，无法生成可覆盖升级的 release 包。" +
+                "缺少 keystore.properties 或签名文件不存在，无法生成可覆盖升级的 release 包。" +
                     "请先恢复 xiaofu-release.jks 与 keystore.properties。",
             )
+        }
+        val code = versionCode.get()
+        val name = versionName.get().trim()
+        val notes = changelog.get()
+        if (code <= 0) throw GradleException("version.properties 中的 versionCode 必须大于 0")
+        if (name.isEmpty()) throw GradleException("version.properties 中的 versionName 不能为空")
+        if (notes.isEmpty()) throw GradleException("version.properties 中的 changelog 不能为空")
+        if (!releaseNotesExists.get()) {
+            logger.warn("[FuJi] 提示：未找到 docs/发布说明-$name.md，正式发布前请补齐。")
         }
         val apkFile = apk.get().asFile
         if (!apkFile.isFile) throw GradleException("未找到 release 产物：${apkFile.absolutePath}")
@@ -176,31 +210,33 @@ abstract class ReleaseArtifactsTask : DefaultTask() {
             digest().joinToString("") { "%02x".format(it) }
         }
 
-        val name = versionName.get()
-        val apkUrl = "https://github.com/${repo.get()}/releases/latest/download/xiaofu.apk"
-        val changelogJson = changelog.get().joinToString(", ") { "\"${it.jsonEscape()}\"" }
+        // 指向不可变的版本标签资产地址，避免检查与下载之间发版导致哈希错配
+        val apkUrl = "https://github.com/${repo.get()}/releases/download/v$name/xiaofu.apk"
+        val changelogJson = notes.joinToString(", ") { "\"${it.jsonEscape()}\"" }
+        val mirrorsJson = mirrors.get().joinToString(", ") { "\"${it.jsonEscape()}\"" }
         val json = buildString {
             append("{\n")
-            append("  \"versionCode\": ${versionCode.get()},\n")
+            append("  \"versionCode\": $code,\n")
             append("  \"versionName\": \"${name.jsonEscape()}\",\n")
             append("  \"apkUrl\": \"${apkUrl.jsonEscape()}\",\n")
             append("  \"sha256\": \"$sha256\",\n")
             append("  \"sizeBytes\": ${apkFile.length()},\n")
             append("  \"minSdk\": ${minSdk.get()},\n")
             append("  \"changelog\": [$changelogJson],\n")
-            append("  \"mirrors\": [],\n")
+            append("  \"mirrors\": [$mirrorsJson],\n")
             append("  \"publishedAt\": \"${LocalDate.now()}\"\n")
             append("}\n")
         }
         manifestFile.get().asFile.writeText(json, Charsets.UTF_8)
 
+        val sizeMb = String.format(Locale.US, "%.2f", apkFile.length() / 1024.0 / 1024.0)
         logger.lifecycle(
             """
             |
             |[FuJi] 发布产物已生成：
-            |  dist/xiaofu.apk            ${apkFile.length() / 1024 / 1024} MB
+            |  dist/xiaofu.apk            $sizeMb MB
             |  dist/小福日常-v$name.apk
-            |  dist/update.json           versionCode ${versionCode.get()}
+            |  dist/update.json           versionCode $code
             |  sha256 $sha256
             |
             |下一步：
@@ -238,6 +274,8 @@ tasks.register<ReleaseArtifactsTask>("releaseArtifacts") {
     repo.set(appRepo)
     minSdk.set(appMinSdk)
     changelog.set(appChangelog)
+    mirrors.set(appMirrors)
+    releaseNotesExists.set(rootProject.file("docs/发布说明-$appVersionName.md").isFile)
     signingReady.set(hasReleaseKey)
     apk.set(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
     fixedApk.set(distDir.file("xiaofu.apk"))

@@ -1,5 +1,6 @@
 package com.xiaofu.daily.update
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** 升级链路中的可预期失败（网络、校验、安装），文案直接面向用户 */
@@ -7,20 +8,6 @@ class UpdateException(message: String, cause: Throwable? = null) : Exception(mes
 
 /**
  * 版本清单。字段只增不减：旧版本 App 忽略不认识的字段，新字段必须给默认值。
- *
- * ```json
- * {
- *   "versionCode": 14,
- *   "versionName": "1.4.0",
- *   "apkUrl": "https://github.com/heng0426/FuJi/releases/latest/download/xiaofu.apk",
- *   "sha256": "…64 位十六进制…",
- *   "sizeBytes": 20710112,
- *   "minSdk": 28,
- *   "changelog": ["新增…", "修复…"],
- *   "mirrors": [],
- *   "publishedAt": "2026-12-01"
- * }
- * ```
  */
 data class UpdateManifest(
     val versionCode: Long,
@@ -36,12 +23,26 @@ data class UpdateManifest(
     val apiAssetUrl: String? = null,
 ) {
 
-    /** 下载候选地址：API 通道优先（说明直连已被阻断），其次主源与备源 */
+    /** 下载候选地址：API 通道优先（说明直连已被阻断），其次主源与备源，去重保序 */
     fun downloadUrls(): List<String> = buildList {
         apiAssetUrl?.takeIf { it.isNotBlank() }?.let { add(it) }
-        add(apkUrl)
-        mirrors.forEach { if (it.isNotBlank() && it != apkUrl) add(it) }
+        if (apkUrl.isNotBlank() && apkUrl !in this) add(apkUrl)
+        mirrors.forEach { if (it.isNotBlank() && it !in this) add(it) }
     }
+
+    /** 序列化用于本地持久化，保留 apiAssetUrl 以便跨重启复用 */
+    fun toJsonString(): String = JSONObject().apply {
+        put("versionCode", versionCode)
+        put("versionName", versionName)
+        put("apkUrl", apkUrl)
+        put("sha256", sha256)
+        put("sizeBytes", sizeBytes)
+        put("minSdk", minSdk)
+        put("changelog", JSONArray().apply { changelog.forEach { put(it) } })
+        put("mirrors", JSONArray().apply { mirrors.forEach { put(it) } })
+        if (!publishedAt.isNullOrBlank()) put("publishedAt", publishedAt)
+        if (!apiAssetUrl.isNullOrBlank()) put("apiAssetUrl", apiAssetUrl)
+    }.toString()
 
     companion object {
 
@@ -75,10 +76,12 @@ data class UpdateManifest(
                 mirrors = json.optJSONArray("mirrors").toStringList()
                     .filter { it.startsWith("https://") },
                 publishedAt = json.optString("publishedAt").trim().ifBlank { null },
+                apiAssetUrl = json.optString("apiAssetUrl").trim()
+                    .takeIf { it.startsWith("https://") },
             )
         }
 
-        private fun org.json.JSONArray?.toStringList(): List<String> {
+        private fun JSONArray?.toStringList(): List<String> {
             if (this == null) return emptyList()
             return (0 until length()).mapNotNull { index ->
                 optString(index).trim().ifBlank { null }

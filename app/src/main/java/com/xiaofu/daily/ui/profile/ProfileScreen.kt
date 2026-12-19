@@ -84,6 +84,7 @@ import com.xiaofu.daily.ui.format.Fmt
 import com.xiaofu.daily.ui.theme.ThemeMode
 import com.xiaofu.daily.ui.theme.ThemePreference
 import com.xiaofu.daily.ui.update.AboutSheet
+import com.xiaofu.daily.update.ApkInstaller
 import com.xiaofu.daily.update.UpdateManager
 import com.xiaofu.daily.update.UpdateScheduler
 import com.xiaofu.daily.update.UpdateState
@@ -107,23 +108,12 @@ fun ProfileScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
-    val versionName = remember {
-        runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty()
-    }
-    val versionCode = remember {
-        runCatching {
-            @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
-        }.getOrDefault(0L)
-    }
+    val versionName = remember { ApkInstaller.currentVersionName(context) }
+    val versionCode = remember { ApkInstaller.currentVersionCode(context) }
     val updateState by UpdateManager.state.collectAsState()
     val knownUpdate by UpdateManager.known.collectAsState()
     val updateManualReady by UpdateManager.manualReady.collectAsState()
     var updateNotifyEnabled by remember { mutableStateOf(UpdateStore.notifyEnabled(context)) }
-    // 状态变化（含检查完成）时重读，保证"上次检查"实时刷新
-    val lastCheckAt = remember(updateState) { UpdateStore.lastCheckAt(context) }
     val profile by vm.profile.collectAsState()
     val settings by vm.settings.collectAsState()
 
@@ -132,6 +122,8 @@ fun ProfileScreen(
     var showAbout by remember { mutableStateOf(false) }
     var showReminder by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
+    // 状态变化或重新打开弹层时重读，保证"上次检查"与后台任务结果同步
+    val lastCheckAt = remember(updateState, showAbout) { UpdateStore.lastCheckAt(context) }
 
     val internalDays = settings[SettingsKeys.DEWORM_INTERNAL_DAYS]?.toIntOrNull() ?: 90
     val externalDays = settings[SettingsKeys.DEWORM_EXTERNAL_DAYS]?.toIntOrNull() ?: 30
@@ -302,7 +294,11 @@ fun ProfileScreen(
             onCheck = { UpdateManager.check() },
             onInstall = { manifest ->
                 showAbout = false
-                UpdateManager.install(manifest)
+                UpdateManager.install(manifest, context.findActivity() ?: context)
+            },
+            onShowProgress = {
+                showAbout = false
+                UpdateManager.showProgress()
             },
             onManualInstall = {
                 showAbout = false

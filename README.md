@@ -2,7 +2,7 @@
 
 单宠（橘猫「小福」）日常健康与生活记录 Android App。核心体验是「打开即可记、一眼看懂」：喝水、主粮/加餐、体重、驱虫、疫苗、异常、就医、刷牙八类记录，配合同步汇总、日历回看、到期提醒、趋势图与异常照片墙。
 
-- **当前版本**：`1.6.0`（versionCode 40）
+- **当前版本**：`1.6.1`（versionCode 41）
 - **交付形态**：`dist/xiaofu.apk`（GitHub Release 固定资源名，R8 + 资源压缩瘦身，正式发布签名，覆盖安装保留数据）
 - **状态**：1.6.0 重构应用内升级链路：前台 `Activity` 直拉 `ACTION_VIEW + FileProvider`（`<cache-path>` 单份不重复拷贝，对齐 Muse Helm 兼容小米 11）、`UpdateStore` 同步落盘与完整清单持久化、授权前置与防双触发、HTTP `Range` 断点续传/取消/后台继续、通道记忆、不可变标签 `apkUrl`、每日提醒去重以及 R8 瘦身（Android 10+ 保留去重导出兜底，不再保留 Android 9 导出）。签名由 debug 迁移到专用发布证书，
   **1.3.x 升级到 1.4.x 需卸载重装一次**，详见 [`docs/发布说明-1.4.0.md`](docs/发布说明-1.4.0.md)。
@@ -95,7 +95,7 @@ adb install -r dist/xiaofu.apk
 `update.json`。发布流程见 [`docs/应用内升级设计.md`](docs/应用内升级设计.md)：
 
 ```bash
-gh release create v1.6.0 dist/xiaofu.apk dist/update.json --title "小福日常 1.6.0" --notes-file docs/发布说明-1.6.0.md
+gh release create v1.6.1 dist/xiaofu.apk dist/update.json --title "小福日常 1.6.1" --notes-file docs/发布说明-1.6.1.md
 ```
 
 签名：1.4.0 起使用专用发布证书（`CN=XiaoFu Daily`），可长期覆盖升级；证书丢失将无法升级，
@@ -121,6 +121,7 @@ build/shots/         真机验收截图（本地，不随仓库分发）
 | [`docs/任务清单-小福日常.md`](docs/任务清单-小福日常.md) | **当前进度：已完成 / 待进行 / 验收记录** |
 | [`docs/验收报告-0.9.0.md`](docs/验收报告-0.9.0.md) | 深色编辑表单、升级/异常路径 P0 验收结果 |
 | [`docs/发布说明-1.3.0.md`](docs/发布说明-1.3.0.md) | 1.3.0 发布范围、验证与安装说明 |
+| [`docs/发布说明-1.6.1.md`](docs/发布说明-1.6.1.md) | 1.6.1：隐藏临时「底栏参数」入口并验证升级链路 |
 | [`docs/发布说明-1.6.0.md`](docs/发布说明-1.6.0.md) | 1.6.0：升级链路重构（直拉安装器、断点续传、R8 瘦身） |
 | [`docs/发布说明-1.5.15.md`](docs/发布说明-1.5.15.md) | 1.5.15：修正模块页「刷牙打卡」无响应 |
 | [`docs/发布说明-1.5.14.md`](docs/发布说明-1.5.14.md) | 1.5.14：修正口腔护理页返回层级 |

@@ -12,3 +12,9 @@ data class FoodPreset(
         )
     }
 }
+
+/** 单个加餐分类上次保存的份数与每份克重（按分类独立记忆） */
+data class SnackDefaults(
+    val servings: Int,
+    val grams: Int,
+)

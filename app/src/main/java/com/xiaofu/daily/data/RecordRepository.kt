@@ -108,6 +108,11 @@ object SettingsKeys {
     const val LAST_SERVINGS = "last_servings"
     const val SNACK_GRAMS = "snack_grams_current"
     const val SNACK_SERVINGS = "snack_servings_current"
+    const val SNACK_GRAMS_BY_TYPE_PREFIX = "snack_grams_by_type:"
+    const val SNACK_SERVINGS_BY_TYPE_PREFIX = "snack_servings_by_type:"
+
+    fun snackGramsKey(type: String): String = SNACK_GRAMS_BY_TYPE_PREFIX + type
+    fun snackServingsKey(type: String): String = SNACK_SERVINGS_BY_TYPE_PREFIX + type
     const val LAST_WEIGHT_GRAMS = "last_weight_grams"
     const val FOOD_PRESETS = "food_presets"
     const val TYPE_ORDER = "record_type_order"
@@ -136,6 +141,28 @@ private val DefaultNameTags = mapOf(
     SettingsKeys.VACCINE_NAME_TAGS to listOf("猫三联", "狂犬疫苗", "妙三多"),
     SettingsKeys.SNACK_TYPE_TAGS to listOf("冻干", "罐头", "猫条", "其他"),
 )
+
+/** 从 settings 行解析各加餐分类的记忆值：份数 1–20、克重 1–200，两项齐全才生效 */
+internal fun parseSnackMemories(rows: List<SettingEntity>): Map<String, SnackDefaults> {
+    val servings = mutableMapOf<String, Int>()
+    val grams = mutableMapOf<String, Int>()
+    rows.forEach { row ->
+        when {
+            row.key.startsWith(SettingsKeys.SNACK_SERVINGS_BY_TYPE_PREFIX) -> {
+                val type = row.key.removePrefix(SettingsKeys.SNACK_SERVINGS_BY_TYPE_PREFIX)
+                val value = row.value.toDoubleOrNull()?.roundToInt()?.coerceIn(1, 20)
+                if (type.isNotBlank() && value != null) servings[type] = value
+            }
+
+            row.key.startsWith(SettingsKeys.SNACK_GRAMS_BY_TYPE_PREFIX) -> {
+                val type = row.key.removePrefix(SettingsKeys.SNACK_GRAMS_BY_TYPE_PREFIX)
+                val value = row.value.toIntOrNull()?.coerceIn(1, 200)
+                if (type.isNotBlank() && value != null) grams[type] = value
+            }
+        }
+    }
+    return servings.mapNotNull { (type, count) -> grams[type]?.let { type to SnackDefaults(count, it) } }.toMap()
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 /** 照片墙条目：异常记录 + 磁盘文件 */
@@ -392,6 +419,9 @@ class RecordRepository(
 
     suspend fun lastSnackType(): String? = settingsDao.get(SettingsKeys.LAST_SNACK_TYPE)
 
+    /** 每个加餐分类独立记忆的份数与克重；key 为分类名（与 snack_type_tags 一致） */
+    suspend fun snackMemories(): Map<String, SnackDefaults> = parseSnackMemories(settingsDao.getAll())
+
     suspend fun lastServings(kind: MealKind = MealKind.MAIN): Int {
         val key = if (kind == MealKind.SNACK) SettingsKeys.SNACK_SERVINGS else SettingsKeys.LAST_SERVINGS
         return settingsDao.get(key)?.toDoubleOrNull()?.roundToInt()?.coerceIn(1, 20)
@@ -532,8 +562,10 @@ class RecordRepository(
             settingsDao.put(SettingEntity(gramsKey, grams.toString()))
             settingsDao.put(SettingEntity(servingsKey, wholeServings.toString()))
         }
-        if (mealKind == MealKind.SNACK && snackType != null) {
+        if (mealKind == MealKind.SNACK && !snackType.isNullOrBlank()) {
             settingsDao.put(SettingEntity(SettingsKeys.LAST_SNACK_TYPE, snackType))
+            settingsDao.put(SettingEntity(SettingsKeys.snackServingsKey(snackType), wholeServings.toString()))
+            settingsDao.put(SettingEntity(SettingsKeys.snackGramsKey(snackType), grams.toString()))
         }
         val record = (existing ?: base(RecordType.FOOD, occurredAt)).copy(
             occurredAt = occurredAt,

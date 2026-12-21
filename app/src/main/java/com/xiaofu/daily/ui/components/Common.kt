@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -40,10 +41,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -267,7 +270,7 @@ fun SegmentedRow(
     }
 }
 
-/** 数字步进器：− 值 +（按钮 34dp，可点区 44dp） */
+/** 数字步进器：− 值 +（按钮 34dp，可点区 44dp）；传入 onValueChange 时数值区改为可直接输入 */
 @Composable
 fun StepperRow(
     label: String,
@@ -278,8 +281,10 @@ fun StepperRow(
     minusEnabled: Boolean = true,
     plusEnabled: Boolean = true,
     showDivider: Boolean = true,
+    onValueChange: ((String) -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
+    val focusManager = LocalFocusManager.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -299,15 +304,60 @@ fun StepperRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             StepButton(R.drawable.ic_ms_remove, "减少", onMinus, minusEnabled)
-            Text(
-                text = valueText,
-                modifier = Modifier.widthIn(min = 64.dp),
-                textAlign = TextAlign.Center,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = cs.onSurface,
-                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-            )
+            if (onValueChange != null) {
+                val valueStyle = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.onSurface,
+                    fontFeatureSettings = "tnum",
+                    textAlign = TextAlign.Center,
+                )
+                // 宽度随文字与大字号增长，避免 2.0× 字体下三位数被裁切
+                val measurer = rememberTextMeasurer()
+                val density = LocalDensity.current
+                val measuredWidth = with(density) {
+                    measurer.measure(AnnotatedString(valueText.ifEmpty { "0" }), valueStyle).size.width.toDp()
+                }
+                BasicTextField(
+                    value = valueText,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = valueStyle,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    cursorBrush = SolidColor(cs.primary),
+                    modifier = Modifier
+                        .width((measuredWidth + 20.dp).coerceAtLeast(64.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(cs.surfaceVariant)
+                        .border(1.dp, cs.outline, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    decorationBox = { inner ->
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            if (valueText.isEmpty()) {
+                                Text(
+                                    text = "0",
+                                    style = valueStyle,
+                                    color = cs.onSurfaceVariant.copy(alpha = 0.4f),
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                )
+            } else {
+                Text(
+                    text = valueText,
+                    modifier = Modifier.widthIn(min = 64.dp),
+                    textAlign = TextAlign.Center,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.onSurface,
+                    style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                )
+            }
             Text(
                 text = unit,
                 style = MaterialTheme.typography.labelSmall,

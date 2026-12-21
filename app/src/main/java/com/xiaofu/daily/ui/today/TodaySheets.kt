@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.xiaofu.daily.AppContainer
 import com.xiaofu.daily.R
 import com.xiaofu.daily.data.SettingsKeys
+import com.xiaofu.daily.data.SnackDefaults
 import com.xiaofu.daily.data.local.entity.RecordEntity
 import com.xiaofu.daily.data.local.model.MealKind
 import com.xiaofu.daily.data.local.model.RecordType
@@ -345,10 +346,16 @@ fun FoodSheet(
         mutableStateOf(editing?.occurredAt ?: initialOccurredAt ?: System.currentTimeMillis())
     }
     var showTimePicker by remember { mutableStateOf(false) }
+    val kind = editing?.mealKind ?: initialKind
     var servings by remember {
         mutableIntStateOf((editing?.servingCount?.roundToInt() ?: initialServings).coerceIn(1, 20))
     }
-    var grams by remember { mutableIntStateOf((editing?.gramsPerServing ?: initialGrams).coerceIn(1, 200)) }
+    // 每份克重支持手动输入：保留输入文本以允许清空重输，范围内才可保存
+    var gramsText by remember {
+        mutableStateOf((editing?.gramsPerServing ?: initialGrams).coerceIn(1, 200).toString())
+    }
+    val grams: Int? = gramsText.toIntOrNull()?.takeIf { it in 1..200 }
+    val total: Int? = grams?.let { servings * it }
     var snackType by remember { mutableStateOf(editing?.snackType ?: initialSnack.orEmpty()) }
     var presets by remember { mutableStateOf<List<com.xiaofu.daily.data.FoodPreset>>(emptyList()) }
     var showAddPreset by remember { mutableStateOf(false) }
@@ -356,18 +363,31 @@ fun FoodSheet(
 
     // 加餐类型：默认「冻干 / 罐头 / 猫条 / 其他」，与药品名标签同一套增删机制（落库、可长按删除）
     var snackTypes by remember { mutableStateOf<List<String>>(emptyList()) }
+    // 各加餐分类独立记忆上次份数与每份克重：切换分类只带入数值，不自动保存
+    var snackMemories by remember { mutableStateOf<Map<String, SnackDefaults>>(emptyMap()) }
     var showAddSnackType by remember { mutableStateOf(false) }
     var newSnackType by remember { mutableStateOf("") }
     var pendingDeleteSnackType by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        presets = runCatching { AppContainer.repository.foodPresets() }.getOrDefault(emptyList())
-        snackTypes = loadSnackTypeTags()
-        if (snackType.isBlank()) snackType = snackTypes.firstOrNull().orEmpty()
+    val applySnackMemory: (String, Map<String, SnackDefaults>) -> Unit = { type, memories ->
+        if (editing == null) {
+            memories[type]?.let { memory ->
+                servings = memory.servings
+                gramsText = memory.grams.toString()
+            }
+        }
     }
 
-    val kind = editing?.mealKind ?: initialKind
-    val total = servings * grams
+    LaunchedEffect(Unit) {
+        presets = runCatching { AppContainer.repository.foodPresets() }.getOrDefault(emptyList())
+        val types = loadSnackTypeTags()
+        snackTypes = types
+        val memories = runCatching { AppContainer.repository.snackMemories() }.getOrDefault(emptyMap())
+        snackMemories = memories
+        val selectedType = snackType.ifBlank { types.firstOrNull().orEmpty() }
+        snackType = selectedType
+        if (kind == MealKind.SNACK) applySnackMemory(selectedType, memories)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -408,7 +428,7 @@ fun FoodSheet(
                         PillChip(
                             text = "${preset.name} ${preset.servings}份",
                             selected = false,
-                            onClick = { onSavePreset(preset, grams, occurredAt) },
+                            onClick = { grams?.let { onSavePreset(preset, it, occurredAt) } },
                             onLongClick = if (isCustom) ({ pendingDeletePreset = preset }) else null,
                         )
                     }
@@ -431,14 +451,23 @@ fun FoodSheet(
             )
             StepperRow(
                 label = "每份克重",
-                valueText = grams.toString(),
+                valueText = gramsText,
                 unit = "克",
-                onMinus = { if (grams > 1) grams -= 1 },
-                onPlus = { if (grams < 200) grams += 1 },
-                minusEnabled = grams > 1,
-                plusEnabled = grams < 200,
+                onMinus = { grams?.let { if (it > 1) gramsText = (it - 1).toString() } },
+                onPlus = { grams?.let { if (it < 200) gramsText = (it + 1).toString() } },
+                minusEnabled = grams != null && grams > 1,
+                plusEnabled = grams != null && grams < 200,
                 showDivider = false,
+                onValueChange = { input -> gramsText = input.filter { it in '0'..'9' }.take(3) },
             )
+            if (grams == null) {
+                Text(
+                    "每份克重请填 1–200 克",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.error,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -450,12 +479,12 @@ fun FoodSheet(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "${if (kind == MealKind.SNACK) "加餐" else "主粮"} · ${Fmt.servings(servings)} 份 × $grams 克",
+                        "${if (kind == MealKind.SNACK) "加餐" else "主粮"} · ${Fmt.servings(servings)} 份 × ${grams?.toString() ?: "—"} 克",
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onPrimaryContainer.copy(alpha = 0.85f),
                     )
                     Text(
-                        "本次共 $total 克",
+                        "本次共 ${total?.toString() ?: "—"} 克",
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = cs.onPrimaryContainer,
@@ -483,7 +512,10 @@ fun FoodSheet(
                         PillChip(
                             text = type,
                             selected = snackType == type,
-                            onClick = { snackType = type },
+                            onClick = {
+                                snackType = type
+                                applySnackMemory(type, snackMemories)
+                            },
                             onLongClick = { pendingDeleteSnackType = type },
                         )
                     }
@@ -504,8 +536,13 @@ fun FoodSheet(
                 SecondaryButton("取消", onDismiss, Modifier.weight(1f))
                 PrimaryButton(
                     text = if (editing == null) "保存" else "保存修改",
-                    onClick = { onSave(kind, servings, grams, if (kind == MealKind.SNACK) snackType else null, occurredAt) },
+                    onClick = {
+                        grams?.let {
+                            onSave(kind, servings, it, if (kind == MealKind.SNACK) snackType else null, occurredAt)
+                        }
+                    },
                     modifier = Modifier.weight(1f),
+                    enabled = grams != null,
                 )
             }
         }
@@ -564,6 +601,7 @@ fun FoodSheet(
                         }
                         snackTypes = loadSnackTypeTags()
                         snackType = name
+                        applySnackMemory(name, snackMemories)
                         showAddSnackType = false
                         newSnackType = ""
                     }
@@ -601,8 +639,13 @@ fun FoodSheet(
                         runCatching {
                             AppContainer.repository.removeNameTag(SettingsKeys.SNACK_TYPE_TAGS, tag)
                         }
-                        snackTypes = loadSnackTypeTags()
-                        if (snackType == tag) snackType = snackTypes.firstOrNull().orEmpty()
+                        val nextTypes = loadSnackTypeTags()
+                        snackTypes = nextTypes
+                        if (snackType == tag) {
+                            val next = nextTypes.firstOrNull().orEmpty()
+                            snackType = next
+                            applySnackMemory(next, snackMemories)
+                        }
                     }
                 }) { Text("删除", color = cs.error) }
             },

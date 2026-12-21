@@ -72,6 +72,7 @@ import com.xiaofu.daily.ui.components.CustomTagDialog
 import com.xiaofu.daily.ui.components.DateTimePickerDialog
 import com.xiaofu.daily.ui.components.FormLabel
 import com.xiaofu.daily.ui.components.LocalPhotoViewerHost
+import com.xiaofu.daily.ui.components.NoteFieldBox
 import com.xiaofu.daily.ui.components.PickerRow
 import com.xiaofu.daily.ui.components.PillChip
 import com.xiaofu.daily.ui.components.ViewerPhoto
@@ -148,7 +149,7 @@ fun WaterSheet(
     editing: RecordEntity?,
     initialOccurredAt: Long? = null,
     onDismiss: () -> Unit,
-    onSave: (Int, Long) -> Unit,
+    onSave: (Int, Long, String?) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -157,6 +158,7 @@ fun WaterSheet(
     var occurredAt by remember {
         mutableStateOf(editing?.occurredAt ?: initialOccurredAt ?: System.currentTimeMillis())
     }
+    var note by remember { mutableStateOf(editing?.note.orEmpty()) }
     var showTimePicker by remember { mutableStateOf(false) }
     // 编辑只针对已记下的数值，固定走喝水
     var mode by remember {
@@ -194,6 +196,7 @@ fun WaterSheet(
             Modifier
                 .navigationBarsPadding()
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
         ) {
@@ -284,6 +287,10 @@ fun WaterSheet(
             }
             Spacer(Modifier.height(14.dp))
             PickerRow("时间", Fmt.detailTime(occurredAt)) { showTimePicker = true }
+            Spacer(Modifier.height(12.dp))
+            FormLabel("备注", badge = "选填", badgeColor = cs.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            NoteFieldBox(value = note, onValueChange = { note = it }, placeholder = "")
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -293,14 +300,14 @@ fun WaterSheet(
                     text = if (editing == null && !sourceOnly) "记下来" else "保存",
                     onClick = {
                         when {
-                            mode == WaterEntryMode.DIRECT -> value?.let { onSave(it, occurredAt) }
+                            mode == WaterEntryMode.DIRECT -> value?.let { onSave(it, occurredAt, note) }
                             sourceMl != null -> {
                                 WaterSourceMemory.writeLeft(
                                     context,
                                     mode,
                                     nowLeftText.toIntOrNull()?.toString() ?: "0",
                                 )
-                                onSave(sourceMl, occurredAt)
+                                onSave(sourceMl, occurredAt, note)
                             }
                             else -> {
                                 // 只填上次剩余：只记住这个值，不记喝水
@@ -334,9 +341,9 @@ fun FoodSheet(
     initialSnack: String?,
     editing: RecordEntity?,
     initialOccurredAt: Long? = null,
-    onSavePreset: (com.xiaofu.daily.data.FoodPreset, Int, Long) -> Unit,
+    onSavePreset: (com.xiaofu.daily.data.FoodPreset, Int, Long, String?) -> Unit,
     onDismiss: () -> Unit,
-    onSave: (MealKind, Int, Int, String?, Long) -> Unit,
+    onSave: (MealKind, Int, Int, String?, Long, String?) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -345,6 +352,7 @@ fun FoodSheet(
     var occurredAt by remember {
         mutableStateOf(editing?.occurredAt ?: initialOccurredAt ?: System.currentTimeMillis())
     }
+    var note by remember { mutableStateOf(editing?.note.orEmpty()) }
     var showTimePicker by remember { mutableStateOf(false) }
     val kind = editing?.mealKind ?: initialKind
     var servings by remember {
@@ -401,6 +409,7 @@ fun FoodSheet(
             Modifier
                 .navigationBarsPadding()
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
         ) {
@@ -428,7 +437,7 @@ fun FoodSheet(
                         PillChip(
                             text = "${preset.name} ${preset.servings}份",
                             selected = false,
-                            onClick = { grams?.let { onSavePreset(preset, it, occurredAt) } },
+                            onClick = { grams?.let { onSavePreset(preset, it, occurredAt, note) } },
                             onLongClick = if (isCustom) ({ pendingDeletePreset = preset }) else null,
                         )
                     }
@@ -529,6 +538,10 @@ fun FoodSheet(
             }
             Spacer(Modifier.height(12.dp))
             PickerRow("时间", Fmt.detailTime(occurredAt)) { showTimePicker = true }
+            Spacer(Modifier.height(12.dp))
+            FormLabel("备注", badge = "选填", badgeColor = cs.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            NoteFieldBox(value = note, onValueChange = { note = it }, placeholder = "")
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -538,7 +551,7 @@ fun FoodSheet(
                     text = if (editing == null) "保存" else "保存修改",
                     onClick = {
                         grams?.let {
-                            onSave(kind, servings, it, if (kind == MealKind.SNACK) snackType else null, occurredAt)
+                            onSave(kind, servings, it, if (kind == MealKind.SNACK) snackType else null, occurredAt, note)
                         }
                     },
                     modifier = Modifier.weight(1f),

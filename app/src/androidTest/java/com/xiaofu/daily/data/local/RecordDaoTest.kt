@@ -163,6 +163,38 @@ class RecordDaoTest {
     }
 
     @Test
+    fun waterAndFoodPersistTrimmedNote() = runBlocking {
+        val repo = RecordRepository(db, ApplicationProvider.getApplicationContext())
+
+        val waterId = repo.saveWater(100, dayStart + 1_000, note = "  饭后喝  ")
+        assertEquals("饭后喝", recordDao.getById(waterId)?.note)
+        val water = requireNotNull(recordDao.getById(waterId))
+        repo.saveWater(120, dayStart + 2_000, existing = water, note = "   ")
+        assertNull(recordDao.getById(waterId)?.note)
+
+        val foodId = repo.saveFood(
+            mealKind = MealKind.SNACK,
+            servings = 1,
+            gramsPerServing = 5,
+            snackType = "冻干",
+            occurredAt = dayStart + 3_000,
+            note = "新口味",
+        )
+        assertEquals("新口味", recordDao.getById(foodId)?.note)
+        val food = requireNotNull(recordDao.getById(foodId))
+        repo.saveFood(
+            mealKind = MealKind.SNACK,
+            servings = 2,
+            gramsPerServing = 8,
+            snackType = "冻干",
+            occurredAt = dayStart + 4_000,
+            existing = food,
+            note = "换口味",
+        )
+        assertEquals("换口味", recordDao.getById(foodId)?.note)
+    }
+
+    @Test
     fun saveFoodClampsToWholeServings() = runBlocking {
         val repo = RecordRepository(db, ApplicationProvider.getApplicationContext())
         val id = repo.saveFood(

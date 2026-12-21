@@ -531,12 +531,20 @@ class RecordRepository(
         updatedAt = now(),
     )
 
-    suspend fun saveWater(ml: Int, occurredAt: Long, existing: RecordEntity? = null): Long {
+    suspend fun saveWater(
+        ml: Int,
+        occurredAt: Long,
+        existing: RecordEntity? = null,
+        note: String? = null,
+    ): Long {
         settingsDao.put(SettingEntity(SettingsKeys.LAST_WATER_ML, ml.toString()))
+        val cleanNote = note?.trim()?.ifBlank { null }
         val id = if (existing == null) {
-            recordDao.insert(base(RecordType.WATER, occurredAt).copy(amountMl = ml))
+            recordDao.insert(base(RecordType.WATER, occurredAt, cleanNote).copy(amountMl = ml))
         } else {
-            recordDao.update(existing.copy(amountMl = ml, occurredAt = occurredAt, updatedAt = now()))
+            recordDao.update(
+                existing.copy(amountMl = ml, occurredAt = occurredAt, note = cleanNote, updatedAt = now()),
+            )
             existing.id
         }
         requestWidgetRefresh()
@@ -551,6 +559,7 @@ class RecordRepository(
         occurredAt: Long,
         existing: RecordEntity? = null,
         rememberDefaults: Boolean = true,
+        note: String? = null,
     ): Long {
         // 只允许整份 1–20；历史半份由 DB 打开时归一，不再写入小数
         val wholeServings = servings.coerceIn(1, 20)
@@ -574,6 +583,7 @@ class RecordRepository(
             gramsPerServing = grams,
             totalGrams = total,
             snackType = if (mealKind == MealKind.SNACK) snackType else null,
+            note = note?.trim()?.ifBlank { null },
             updatedAt = now(),
         )
         val id = if (existing == null) recordDao.insert(record) else {

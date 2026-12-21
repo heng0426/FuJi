@@ -396,9 +396,9 @@ fun RecordsScreen(
                 showWater = false
                 waterEditing = null
             },
-            onSave = { ml, at ->
+            onSave = { ml, at, note ->
                 scope.launch {
-                    actions.saveWater(ml, editing, at)
+                    actions.saveWater(ml, editing, at, note)
                     lastWater = ml
                     showWater = false
                     waterEditing = null
@@ -417,7 +417,7 @@ fun RecordsScreen(
                 ?: if (foodKind == MealKind.SNACK) snackServings else lastServings,
             initialSnack = editing?.snackType ?: lastSnack,
             editing = editing,
-            onSavePreset = { preset, grams, at ->
+            onSavePreset = { preset, grams, at, note ->
                 scope.launch {
                     actions.saveFood(
                         kind = foodKind,
@@ -427,6 +427,7 @@ fun RecordsScreen(
                         existing = null,
                         at = at,
                         rememberDefaults = false,
+                        note = note,
                     )
                     showFood = false
                     foodEditing = null
@@ -436,9 +437,9 @@ fun RecordsScreen(
                 showFood = false
                 foodEditing = null
             },
-            onSave = { kind, servings, grams, snackType, at ->
+            onSave = { kind, servings, grams, snackType, at, note ->
                 scope.launch {
-                    actions.saveFood(kind, servings, grams, snackType, editing, at)
+                    actions.saveFood(kind, servings, grams, snackType, editing, at, note = note)
                     if (kind == MealKind.SNACK) {
                         snackServing = grams
                         snackServings = servings

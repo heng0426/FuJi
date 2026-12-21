@@ -102,8 +102,8 @@ class TodayViewModel(private val repo: RecordRepository) : ViewModel() {
 
     suspend fun restore(snapshot: RecordSnapshot) = repo.restore(snapshot)
 
-    suspend fun saveWater(ml: Int, existing: RecordEntity?, at: Long? = null) =
-        repo.saveWater(ml, at ?: existing?.occurredAt ?: System.currentTimeMillis(), existing)
+    suspend fun saveWater(ml: Int, existing: RecordEntity?, at: Long? = null, note: String? = null) =
+        repo.saveWater(ml, at ?: existing?.occurredAt ?: System.currentTimeMillis(), existing, note)
 
     suspend fun saveFood(
         kind: MealKind,
@@ -113,6 +113,7 @@ class TodayViewModel(private val repo: RecordRepository) : ViewModel() {
         existing: RecordEntity?,
         at: Long? = null,
         rememberDefaults: Boolean = true,
+        note: String? = null,
     ) = repo.saveFood(
         kind,
         servings,
@@ -121,6 +122,7 @@ class TodayViewModel(private val repo: RecordRepository) : ViewModel() {
         at ?: existing?.occurredAt ?: System.currentTimeMillis(),
         existing,
         rememberDefaults,
+        note,
     )
 
     suspend fun addTag(name: String) = repo.addTag(name)

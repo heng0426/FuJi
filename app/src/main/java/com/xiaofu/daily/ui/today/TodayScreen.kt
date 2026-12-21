@@ -268,9 +268,9 @@ fun TodayScreen(
                 showWater = false
                 waterEditing = null
             },
-            onSave = { ml, at ->
+            onSave = { ml, at, note ->
                 scope.launch {
-                    vm.saveWater(ml, editing, at)
+                    vm.saveWater(ml, editing, at, note)
                     lastWater = ml
                     showWater = false
                     waterEditing = null
@@ -290,7 +290,7 @@ fun TodayScreen(
                 ?: if (foodKind == MealKind.SNACK) snackServings else lastServings,
             initialSnack = editing?.snackType ?: lastSnack,
             editing = editing,
-            onSavePreset = { preset, grams, at ->
+            onSavePreset = { preset, grams, at, note ->
                 scope.launch {
                     vm.saveFood(
                         kind = foodKind,
@@ -300,6 +300,7 @@ fun TodayScreen(
                         existing = null,
                         at = at,
                         rememberDefaults = false,
+                        note = note,
                     )
                     showFood = false
                     foodEditing = null
@@ -310,9 +311,9 @@ fun TodayScreen(
                 showFood = false
                 foodEditing = null
             },
-            onSave = { kind, servings, grams, snackType, at ->
+            onSave = { kind, servings, grams, snackType, at, note ->
                 scope.launch {
-                    vm.saveFood(kind, servings, grams, snackType, editing, at)
+                    vm.saveFood(kind, servings, grams, snackType, editing, at, note = note)
                     if (kind == MealKind.SNACK) {
                         snackServing = grams
                         snackServings = servings

@@ -128,6 +128,45 @@ class RecordDaoTest {
     }
 
     @Test
+    fun softDeleteHidesRecordKeepsPhotosAndRestores() = runBlocking {
+        val repo = RecordRepository(db, ApplicationProvider.getApplicationContext())
+        val id = repo.saveWater(120, dayStart + 1_000, note = "测试软删")
+        db.photoDao().insertAll(listOf(RecordPhotoEntity(recordId = id, fileName = "p1.jpg")))
+
+        val snapshot = requireNotNull(repo.deleteWithSnapshot(id))
+        assertNull(recordDao.getById(id))
+        assertEquals(0, recordDao.observeDayWaterMl(RecordType.WATER, dayStart, dayEnd).first())
+        // 墓碑保留，照片行不级联删除
+        assertTrue(recordDao.getRawById(id)?.deletedAt != null)
+        assertEquals(1, db.photoDao().getByRecordId(id).size)
+
+        repo.restore(snapshot)
+        assertEquals(120, recordDao.getById(id)?.amountMl)
+        assertNull(recordDao.getRawById(id)?.deletedAt)
+        assertEquals(120, recordDao.observeDayWaterMl(RecordType.WATER, dayStart, dayEnd).first())
+    }
+
+    @Test
+    fun seedRowsStayZeroTimestampAndCustomTagSoftDeletesAndRevives() = runBlocking {
+        assertEquals(0L, db.profileDao().getProfile()?.updatedAt)
+        assertEquals(0L, db.settingsDao().getRow("deworm_internal_cycle_days")?.updatedAt)
+        assertEquals(0L, db.syncDao().currentLocalSeq())
+
+        val repo = RecordRepository(db, ApplicationProvider.getApplicationContext())
+        repo.addTag("打喷嚏")
+        val inserted = requireNotNull(db.anomalyTagDao().getByName("打喷嚏"))
+        assertTrue(inserted.localSeq > 0L)
+
+        repo.deleteTag(inserted.id)
+        assertTrue(db.anomalyTagDao().observeAll().first().none { it.name == "打喷嚏" })
+        assertTrue(db.anomalyTagDao().getByName("打喷嚏")?.deletedAt != null)
+
+        repo.addTag("打喷嚏")
+        assertTrue(db.anomalyTagDao().observeAll().first().any { it.name == "打喷嚏" })
+        assertNull(db.anomalyTagDao().getByName("打喷嚏")?.deletedAt)
+    }
+
+    @Test
     fun dewormLatestAndUpcomingDue() = runBlocking {
         val today = dayStart / 86_400_000L
         recordDao.insert(

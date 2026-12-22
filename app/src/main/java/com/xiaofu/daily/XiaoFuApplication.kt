@@ -8,6 +8,7 @@ import com.xiaofu.daily.data.backup.BackupManager
 import com.xiaofu.daily.data.local.XiaoFuDatabase
 import com.xiaofu.daily.reminder.ReminderNotifier
 import com.xiaofu.daily.reminder.ReminderScheduler
+import com.xiaofu.daily.sync.SyncCoordinator
 import com.xiaofu.daily.update.UpdateManager
 import com.xiaofu.daily.update.UpdateNotifier
 import com.xiaofu.daily.update.UpdateScheduler
@@ -19,11 +20,16 @@ object AppContainer {
         private set
     lateinit var backup: BackupManager
         private set
+    lateinit var sync: SyncCoordinator
+        private set
 
     fun init(context: Context) {
         val db = XiaoFuDatabase.build(context)
-        repository = RecordRepository(db, context.applicationContext)
-        backup = BackupManager(db, context.applicationContext)
+        val app = context.applicationContext
+        repository = RecordRepository(db, app)
+        backup = BackupManager(db, app)
+        sync = SyncCoordinator(app, db)
+        repository.onLocalChange = { sync.notifyLocalChange() }
     }
 }
 

@@ -80,9 +80,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.xiaofu.daily.AppContainer
 import com.xiaofu.daily.R
 import com.xiaofu.daily.data.local.entity.RecordEntity
 import com.xiaofu.daily.ui.brush.BrushScreen
+import com.xiaofu.daily.ui.sync.SyncScreen
 import com.xiaofu.daily.ui.editor.AnomalyEditor
 import com.xiaofu.daily.ui.editor.DewormEditor
 import com.xiaofu.daily.ui.editor.EditorTarget
@@ -134,6 +136,7 @@ fun XiaoFuApp() {
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
     // 口腔护理模块页；编辑表单在其上叠加，关掉表单回到模块页
     var showBrush by remember { mutableStateOf(false) }
+    var showSync by remember { mutableStateOf(false) }
     // 模块页是否由「记录刷牙」推进而来（是则模块页压在填写页之上，返回先回填写页）
     var brushOnTop by remember { mutableStateOf(false) }
     val viewerHost = remember { PhotoViewerHost() }
@@ -210,6 +213,9 @@ fun XiaoFuApp() {
         // 安装未完成等非阻断信息走轻提示，不再弹模态框
         UpdateManager.messages.collect { onMessage(it) }
     }
+    LaunchedEffect(Unit) {
+        AppContainer.sync.messages.collect { onMessage(it) }
+    }
 
     if (showGuide && editor == null) {
         AlertDialog(
@@ -272,13 +278,15 @@ fun XiaoFuApp() {
                     WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
                 ),
                 snackbarHost = {
-                    SnackbarHost(
-                        hostState = snackbar,
-                        modifier = Modifier
-                            .navigationBarsPadding()
-                            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = navTuning.barHeight.dp + navTuning.barBottom.dp + 16.dp),
-                    ) { data ->
-                        XiaoFuSnackbar(data, accentText)
+                    if (!showSync) {
+                        SnackbarHost(
+                            hostState = snackbar,
+                            modifier = Modifier
+                                .navigationBarsPadding()
+                                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = navTuning.barHeight.dp + navTuning.barBottom.dp + 16.dp),
+                        ) { data ->
+                            XiaoFuSnackbar(data, accentText)
+                        }
                     }
                 },
             ) { innerPadding ->
@@ -316,6 +324,7 @@ fun XiaoFuApp() {
                         vm = profileVm,
                         modifier = Modifier.padding(innerPadding),
                         onMessage = onMessage,
+                        onOpenSync = { showSync = true },
                         onOpenNavTuning = { showNavTuning = true },
                     )
                 }
@@ -394,6 +403,23 @@ fun XiaoFuApp() {
                         selectedTab = Tab.RECORDS
                     },
                 )
+            }
+            if (showSync) {
+                Box(Modifier.fillMaxSize()) {
+                    SyncScreen(
+                        onBack = { showSync = false },
+                        onMessage = onMessage,
+                    )
+                    SnackbarHost(
+                        hostState = snackbar,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 20.dp),
+                    ) { data ->
+                        XiaoFuSnackbar(data, accentText)
+                    }
+                }
             }
         }
         PhotoViewerHostOverlay()

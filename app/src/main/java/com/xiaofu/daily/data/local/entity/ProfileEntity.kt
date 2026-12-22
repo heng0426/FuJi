@@ -27,4 +27,8 @@ data class ProfileEntity(
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+    @ColumnInfo(name = "updated_by_device_id", defaultValue = "")
+    val updatedByDeviceId: String = "",
+    @ColumnInfo(name = "local_seq", defaultValue = "0")
+    val localSeq: Long = 0L,
 )

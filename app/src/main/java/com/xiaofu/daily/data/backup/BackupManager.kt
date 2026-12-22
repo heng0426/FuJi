@@ -19,6 +19,8 @@ import com.xiaofu.daily.data.local.model.Gender
 import com.xiaofu.daily.data.local.model.MealKind
 import com.xiaofu.daily.data.local.model.RecordType
 import com.xiaofu.daily.data.local.model.Severity
+import com.xiaofu.daily.sync.LegacySyncId
+import com.xiaofu.daily.sync.SyncSettingsPolicy
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -46,10 +48,12 @@ class BackupFormatException(message: String) : Exception(message)
  * JSON 导出/恢复（v1.1 P1）。
  *
  * 备份包为 ZIP：`backup.json` + `photos/<file_name>`。
- * JSON 字段名与数据库列名一致（snake_case），schema_version 当前为 2（可导入 1–2）。
+ * JSON 字段名与数据库列名一致（snake_case），schema_version 当前为 3（兼容导入 1–3）。
  *
- * 导入为替换式恢复：records/record_photos 全部清空后按原 id 写回；
+ * 导入为替换式恢复：records/record_photos 全部清空后按原 id 写回（保留 sync_id 与墓碑）；
+ * 导入 v1/v2 旧备份时用确定性内容指纹生成 sync_id，避免与局域网同步记录重复。
  * anomaly_tags / settings / profile 仅在备份包含对应段时替换，缺失则保留现状。
+ * sync_peers 保持不动，恢复后将所有已配对设备的 last_remote_seq 重置为 0。
  */
 class BackupManager(
     private val db: XiaoFuDatabase,
@@ -60,15 +64,16 @@ class BackupManager(
 
     suspend fun exportTo(uri: Uri): ExportStats = withContext(Dispatchers.IO) {
         val records = db.recordDao().getAll()
+        val activeIds = records.filter { it.deletedAt == null }.mapTo(mutableSetOf()) { it.id }
         val photos = db.photoDao().getAll()
         val profile = db.profileDao().getProfile()
         val tags = db.anomalyTagDao().getAll()
         val settings = db.settingsDao().getAll()
         val json = buildJson(records, photos, profile, tags, settings)
 
-        // 只打包 DB 引用的照片（记录照片 + 档案头像），忽略孤儿文件
+        // 只打包未删除记录引用的照片 + 档案头像，忽略软删除与孤儿文件
         val referenced = buildSet {
-            photos.forEach { add(it.fileName) }
+            photos.forEach { if (it.recordId in activeIds) add(it.fileName) }
             profile?.photoFile?.let { add(it) }
         }
         val dir = photoDir()
@@ -89,7 +94,7 @@ class BackupManager(
                 }
             }
         }
-        ExportStats(records.size, present.size, missing)
+        ExportStats(activeIds.size, present.size, missing)
     }
 
     /**
@@ -217,8 +222,9 @@ class BackupManager(
             )
 
             val dir = photoDir()
+            val activeIds = parsed.records.filter { it.deletedAt == null }.mapTo(mutableSetOf()) { it.id }
             val names = buildSet {
-                parsed.photos.forEach { add(it.fileName) }
+                parsed.photos.forEach { if (it.recordId in activeIds) add(it.fileName) }
                 parsed.profile?.photoFile?.let { add(it) }
             }
             val missing = names.count { !File(staging, it).isFile }
@@ -238,27 +244,60 @@ class BackupManager(
                 throw e
             }
 
-            // 3. 事务内替换式恢复
+            // 3. 事务内替换式恢复，并重新分配本机 local_seq + 重置对端游标
             val currentProfile = db.profileDao().getProfile()
+            var seq = 0L
+            val sequencedRecords = parsed.records.map { r ->
+                seq += 1L
+                r.copy(localSeq = seq)
+            }
+            val sequencedTags = parsed.tags?.map { t ->
+                if (!t.isPreset && (t.updatedAt > 0L || t.deletedAt != null)) {
+                    seq += 1L
+                    t.copy(localSeq = seq)
+                } else {
+                    t.copy(localSeq = 0L)
+                }
+            }
+            val sequencedSettings = parsed.settings?.map { s ->
+                if (SyncSettingsPolicy.isSynced(s.key) && s.updatedAt > 0L) {
+                    seq += 1L
+                    s.copy(localSeq = seq)
+                } else {
+                    s.copy(localSeq = 0L)
+                }
+            }
+            val sequencedProfile = parsed.profile?.let { p ->
+                if (p.updatedAt > 0L) {
+                    seq += 1L
+                    p.copy(localSeq = seq)
+                } else {
+                    p.copy(localSeq = 0L)
+                }
+            }
             db.withTransaction {
                 db.photoDao().deleteAll()
                 db.recordDao().deleteAll()
-                if (parsed.tags != null) {
+                if (sequencedTags != null) {
                     db.anomalyTagDao().deleteAll()
-                    db.anomalyTagDao().insertAll(parsed.tags)
+                    db.anomalyTagDao().insertAll(sequencedTags)
                 }
-                if (parsed.settings != null) {
+                if (sequencedSettings != null) {
                     db.settingsDao().deleteAll()
-                    db.settingsDao().putAll(parsed.settings)
+                    db.settingsDao().putAll(sequencedSettings)
                 }
-                db.recordDao().insertAll(parsed.records)
+                db.recordDao().insertAll(sequencedRecords)
                 db.photoDao().insertAll(parsed.photos)
-                parsed.profile?.let { db.profileDao().upsert(it) }
+                sequencedProfile?.let { db.profileDao().upsert(it) }
+                db.syncDao().upsertState(
+                    com.xiaofu.daily.data.local.entity.SyncStateEntity(id = 1, localSeq = seq),
+                )
+                db.syncDao().resetAllRemoteSeqs()
             }
 
             // 4. 成功后清理不再被引用的旧照片（旧记录照片与历史孤儿文件）
             val keep = buildSet {
-                parsed.photos.forEach { add(it.fileName) }
+                parsed.photos.forEach { if (it.recordId in activeIds) add(it.fileName) }
                 (parsed.profile?.photoFile ?: currentProfile?.photoFile)?.let { add(it) }
             }
             dir.listFiles()?.forEach { file ->
@@ -266,8 +305,8 @@ class BackupManager(
             }
 
             ImportStats(
-                records = parsed.records.size,
-                photos = parsed.photos.count { File(dir, it.fileName).isFile },
+                records = activeIds.size,
+                photos = parsed.photos.count { it.recordId in activeIds && File(dir, it.fileName).isFile },
                 missingPhotos = missing,
             )
         } finally {
@@ -293,16 +332,30 @@ class BackupManager(
             throw BackupFormatException("backup.json 不是有效的 JSON")
         }
         val version = root.optInt("schema_version", -1)
-        // v1 备份可导入到 v2（新增字段可空）；更高的版本不认识
+        // v1/v2 备份向后兼容导入（缺失 sync_id 时用确定性指纹计算）；更高的版本不认识
         if (version !in 1..SCHEMA_VERSION) {
             throw BackupFormatException("备份格式版本不支持（$version），当前支持版本 $SCHEMA_VERSION")
         }
 
-        val records = try {
+        val rawRecords = try {
             val array = root.getJSONArray("records")
             (0 until array.length()).map { recordFromJson(array.getJSONObject(it)) }
         } catch (e: JSONException) {
             throw BackupFormatException("records 数据缺失或格式不正确")
+        }
+        val sortedRecords = rawRecords.sortedBy { it.id }
+        val legacyIds = if (sortedRecords.any { it.syncId.isBlank() }) {
+            LegacySyncId.assignBatch(sortedRecords.map { it.toLegacyFields() })
+        } else {
+            emptyList()
+        }
+        val seenSyncIds = HashSet<String>(sortedRecords.size)
+        val records = sortedRecords.mapIndexed { idx, rec ->
+            val sid = rec.syncId.ifBlank { legacyIds[idx] }
+            if (!seenSyncIds.add(sid)) {
+                throw BackupFormatException("备份包存在重复 sync_id：$sid")
+            }
+            rec.copy(syncId = sid)
         }
         val recordIds = records.mapTo(mutableSetOf()) { it.id }
 
@@ -318,6 +371,8 @@ class BackupManager(
             SettingEntity(
                 key = o.optStringOrNull("key") ?: throw BackupFormatException("settings 存在缺少键名的条目"),
                 value = o.optString("value", ""),
+                updatedAt = o.optLong("updated_at", 0L),
+                updatedByDeviceId = o.optString("updated_by_device_id", ""),
             )
         }
         val profile = if (root.has("profile") && !root.isNull("profile")) {
@@ -376,6 +431,11 @@ class BackupManager(
             brushCooperation = o.optIntOrNull("brush_cooperation"),
             brushToothpaste = o.optStringOrNull("brush_toothpaste"),
             brushMouthStatus = o.optStringOrNull("brush_mouth_status"),
+            syncId = o.optStringOrNull("sync_id").orEmpty(),
+            deletedAt = o.optLongOrNull("deleted_at"),
+            sourceDeviceId = o.optStringOrNull("source_device_id"),
+            sourceDeviceName = o.optStringOrNull("source_device_name"),
+            updatedByDeviceId = o.optString("updated_by_device_id", ""),
         )
     } catch (e: JSONException) {
         throw BackupFormatException("记录数据缺少必要字段（id=${o.optLong("id")}）")
@@ -400,6 +460,9 @@ class BackupManager(
             name = o.getString("name"),
             isPreset = o.optInt("is_preset", 0) == 1,
             sortOrder = o.optInt("sort_order", 0),
+            updatedAt = o.optLong("updated_at", 0L),
+            deletedAt = o.optLongOrNull("deleted_at"),
+            updatedByDeviceId = o.optString("updated_by_device_id", ""),
         )
     } catch (e: JSONException) {
         throw BackupFormatException("异常分类数据格式不正确")
@@ -414,8 +477,9 @@ class BackupManager(
         photoFile = o.optStringOrNull("photo_file")?.also { name ->
             if (!PHOTO_NAME.matches(name)) throw BackupFormatException("头像文件名不合法：$name")
         },
-        createdAt = o.optLong("created_at", System.currentTimeMillis()),
-        updatedAt = o.optLong("updated_at", System.currentTimeMillis()),
+        createdAt = o.optLong("created_at", 0L),
+        updatedAt = o.optLong("updated_at", 0L),
+        updatedByDeviceId = o.optString("updated_by_device_id", ""),
     )
 
     // ---------- JSON 编码 ----------
@@ -469,7 +533,39 @@ class BackupManager(
         putOpt("brush_cooperation", brushCooperation)
         putOpt("brush_toothpaste", brushToothpaste)
         putOpt("brush_mouth_status", brushMouthStatus)
+        put("sync_id", syncId)
+        putOpt("deleted_at", deletedAt)
+        putOpt("source_device_id", sourceDeviceId)
+        putOpt("source_device_name", sourceDeviceName)
+        put("updated_by_device_id", updatedByDeviceId)
     }
+
+    private fun RecordEntity.toLegacyFields() = LegacySyncId.Fields(
+        type = type.name,
+        occurredAt = occurredAt,
+        createdAt = createdAt,
+        amountMl = amountMl,
+        mealKind = mealKind?.name,
+        servingCount = servingCount,
+        gramsPerServing = gramsPerServing,
+        totalGrams = totalGrams,
+        snackType = snackType,
+        weightGrams = weightGrams,
+        dewormKind = dewormKind?.name,
+        medicine = medicine,
+        nextDueDate = nextDueDate,
+        vaccineName = vaccineName,
+        anomalyCategory = anomalyCategory,
+        severity = severity?.name,
+        vetHospital = vetHospital,
+        vetDoctor = vetDoctor,
+        vetDiagnosis = vetDiagnosis,
+        vetCostYuan = vetCostYuan,
+        brushCooperation = brushCooperation,
+        brushToothpaste = brushToothpaste,
+        brushMouthStatus = brushMouthStatus,
+        note = note,
+    )
 
     private fun RecordPhotoEntity.toJson() = JSONObject().apply {
         put("id", id)
@@ -487,6 +583,7 @@ class BackupManager(
         putOpt("photo_file", photoFile)
         put("created_at", createdAt)
         put("updated_at", updatedAt)
+        put("updated_by_device_id", updatedByDeviceId)
     }
 
     private fun AnomalyTagEntity.toJson() = JSONObject().apply {
@@ -494,11 +591,16 @@ class BackupManager(
         put("name", name)
         put("is_preset", if (isPreset) 1 else 0)
         put("sort_order", sortOrder)
+        put("updated_at", updatedAt)
+        putOpt("deleted_at", deletedAt)
+        put("updated_by_device_id", updatedByDeviceId)
     }
 
     private fun SettingEntity.toJson() = JSONObject().apply {
         put("key", key)
         put("value", value)
+        put("updated_at", updatedAt)
+        put("updated_by_device_id", updatedByDeviceId)
     }
 
     // ---------- 工具 ----------
@@ -532,7 +634,7 @@ class BackupManager(
         if (has(key) && !isNull(key)) getDouble(key) else null
 
     companion object {
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 3
         const val ENTRY_JSON = "backup.json"
         const val DIR_PHOTOS = "photos"
         private const val STAGING_DIR = "import_staging"
@@ -551,7 +653,7 @@ class BackupManager(
          * 照片文件名白名单：与 PhotoStore 生成规则一致，防 zip 路径穿越。
          * 首字符必须为字母/数字，排除 "."、".."、隐藏文件与前导点。
          */
-        private val PHOTO_NAME = Regex("""[A-Za-z0-9][A-Za-z0-9._-]{0,127}""")
+        val PHOTO_NAME = Regex("""[A-Za-z0-9][A-Za-z0-9._-]{0,127}""")
 
         fun suggestedFileName(): String =
             "小福日常备份-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())

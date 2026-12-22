@@ -4,8 +4,10 @@ import android.content.Context
 import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.room.withTransaction
 import com.xiaofu.daily.data.local.XiaoFuDatabase
 import com.xiaofu.daily.data.local.entity.AnomalyTagEntity
+import com.xiaofu.daily.data.local.entity.ProfileEntity
 import com.xiaofu.daily.data.local.entity.RecordEntity
 import com.xiaofu.daily.data.local.entity.RecordPhotoEntity
 import com.xiaofu.daily.data.local.entity.SettingEntity
@@ -14,12 +16,16 @@ import com.xiaofu.daily.data.local.model.DewormKind
 import com.xiaofu.daily.data.local.model.MealKind
 import com.xiaofu.daily.data.local.model.RecordType
 import com.xiaofu.daily.data.local.model.Severity
+import com.xiaofu.daily.sync.DeviceIdentity
+import com.xiaofu.daily.sync.DeviceInfo
+import com.xiaofu.daily.sync.SyncSettingsPolicy
 import com.xiaofu.daily.widget.WidgetUpdater
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -122,6 +128,8 @@ object SettingsKeys {
     const val NOTIFY_DAYS_AHEAD = "notify_days_ahead"
     const val NOTIFY_HOUR = "notify_hour"
     const val LAST_WATER_ML = "last_water_ml"
+    const val WATER_BOTTLE_LAST_LEFT = "water_bottle_last_left"
+    const val WATER_BOWL_LAST_LEFT = "water_bowl_last_left"
     const val LAST_SNACK_TYPE = "last_snack_type"
     const val NOTIFY_LAST_DAY = "notify_last_day"
     const val DEWORM_MEDICINE_TAGS = "deworm_medicine_tags"
@@ -164,24 +172,102 @@ internal fun parseSnackMemories(rows: List<SettingEntity>): Map<String, SnackDef
     return servings.mapNotNull { (type, count) -> grams[type]?.let { type to SnackDefaults(count, it) } }.toMap()
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 /** 照片墙条目：异常记录 + 磁盘文件 */
 data class AnomalyPhotoItem(val record: RecordEntity, val file: File)
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class RecordRepository(
-    db: XiaoFuDatabase,
+    private val db: XiaoFuDatabase,
     context: Context,
+    private val deviceInfoProvider: () -> DeviceInfo = { DeviceIdentity.current(context.applicationContext) },
 ) {
     private val recordDao = db.recordDao()
     private val photoDao = db.photoDao()
     private val profileDao = db.profileDao()
     private val settingsDao = db.settingsDao()
     private val tagDao = db.anomalyTagDao()
+    private val syncDao = db.syncDao()
     private val photoStore = PhotoStore(context.applicationContext)
     private val appContext = context.applicationContext
 
+    /** 本地写入提交后的回调（由 SyncCoordinator 注册，做 800ms 防抖前台自动同步） */
+    @Volatile
+    var onLocalChange: (() -> Unit)? = null
+
     /** 记录/档案变化后通知桌面小组件（合并短时间内的多次请求） */
     private fun requestWidgetRefresh() = WidgetUpdater.refreshAllAsync(appContext)
+
+    private fun notifyLocalChange() = onLocalChange?.invoke()
+
+    private fun nextUpdatedAt(existingUpdatedAt: Long? = null): Long {
+        val current = now()
+        return if (existingUpdatedAt != null && current <= existingUpdatedAt) existingUpdatedAt + 1L else current
+    }
+
+    /** 必须在事务内调用；同步白名单键变更时原子推进 updated_at 与 local_seq */
+    private suspend fun writeSettingLocked(key: String, value: String): Boolean {
+        val existing = settingsDao.getRow(key)
+        if (existing != null && existing.value == value) return false
+        if (SyncSettingsPolicy.isSynced(key)) {
+            val dev = deviceInfoProvider()
+            val seq = syncDao.nextLocalSeq()
+            settingsDao.put(
+                SettingEntity(
+                    key = key,
+                    value = value,
+                    updatedAt = nextUpdatedAt(existing?.updatedAt),
+                    updatedByDeviceId = dev.id,
+                    localSeq = seq,
+                ),
+            )
+            return true
+        }
+        settingsDao.put(SettingEntity(key = key, value = value))
+        return false
+    }
+
+    /** 种子默认值写入：updated_at=0 且不递增 local_seq，避免新装空机覆盖已同步设备 */
+    private suspend fun writeSeedSetting(key: String, value: String) {
+        if (settingsDao.getRow(key) == null) {
+            settingsDao.put(SettingEntity(key = key, value = value, updatedAt = 0L, updatedByDeviceId = "", localSeq = 0L))
+        }
+    }
+
+    /** 一次性把旧版留在 SharedPreferences 的水瓶/水碗剩余迁入 Room settings */
+    suspend fun migrateWaterSourcesIfNeeded(context: Context) {
+        if (DeviceIdentity.isWaterSourceMigrated(context)) return
+        val prefs = context.applicationContext.getSharedPreferences("xiaofu_prefs", Context.MODE_PRIVATE)
+        val bottle = prefs.getString(SettingsKeys.WATER_BOTTLE_LAST_LEFT, null)?.takeIf { it.isNotBlank() }
+        val bowl = prefs.getString(SettingsKeys.WATER_BOWL_LAST_LEFT, null)?.takeIf { it.isNotBlank() }
+        var changed = false
+        db.withTransaction {
+            if (bottle != null && settingsDao.getRow(SettingsKeys.WATER_BOTTLE_LAST_LEFT) == null) {
+                changed = writeSettingLocked(SettingsKeys.WATER_BOTTLE_LAST_LEFT, bottle) || changed
+            }
+            if (bowl != null && settingsDao.getRow(SettingsKeys.WATER_BOWL_LAST_LEFT) == null) {
+                changed = writeSettingLocked(SettingsKeys.WATER_BOWL_LAST_LEFT, bowl) || changed
+            }
+        }
+        DeviceIdentity.markWaterSourceMigrated(context)
+        if (changed) notifyLocalChange()
+    }
+
+    suspend fun waterSourceLeft(key: String): String = settingsDao.get(key).orEmpty()
+
+    suspend fun setWaterSourceLeft(key: String, value: String) {
+        val clean = value.trim()
+        if (clean.isEmpty()) return
+        putSetting(key, clean)
+    }
+
+    /** 详情页展示来源设备名：旧记录无 sourceDeviceId 返回 null，本机/已配对优先取最新昵称 */
+    suspend fun resolveDeviceName(sourceDeviceId: String?, sourceDeviceName: String?): String? {
+        if (sourceDeviceId.isNullOrBlank()) return sourceDeviceName?.takeIf { it.isNotBlank() }
+        val me = deviceInfoProvider()
+        if (sourceDeviceId == me.id) return me.name
+        return syncDao.getPeer(sourceDeviceId)?.deviceName?.takeIf { it.isNotBlank() }
+            ?: sourceDeviceName?.takeIf { it.isNotBlank() }
+    }
 
     // ---------- 查询 ----------
 
@@ -325,28 +411,25 @@ class RecordRepository(
         toothpaste: String? = null,
         mouthStatus: String? = null,
     ): Long {
-        val record = (existing ?: base(RecordType.BRUSH, occurredAt)).copy(
+        val importedNames = newPhotoUris.mapNotNull { photoStore.import(it) }
+        val names = keepPhotoNames + importedNames
+        val id = saveRecordWithPhotos(
+            existing = existing,
+            build = { base ->
+                base.copy(
+                    occurredAt = occurredAt,
+                    note = note,
+                    brushCooperation = cooperation?.coerceIn(1, BrushCooperationLabels.size),
+                    brushToothpaste = toothpaste?.takeIf { it.isNotBlank() },
+                    brushMouthStatus = mouthStatus?.takeIf { it.isNotBlank() },
+                )
+            },
+            type = RecordType.BRUSH,
             occurredAt = occurredAt,
-            note = note,
-            brushCooperation = cooperation?.coerceIn(1, BrushCooperationLabels.size),
-            brushToothpaste = toothpaste?.takeIf { it.isNotBlank() },
-            brushMouthStatus = mouthStatus?.takeIf { it.isNotBlank() },
-            updatedAt = now(),
+            photoNames = names,
         )
-        val id = if (existing == null) recordDao.insert(record) else {
-            recordDao.update(record)
-            existing.id
-        }
-        val names = keepPhotoNames + newPhotoUris.mapNotNull { photoStore.import(it) }
-        photoDao.deleteByRecordId(id)
-        if (names.isNotEmpty()) {
-            photoDao.insertAll(
-                names.mapIndexed { index, name ->
-                    RecordPhotoEntity(recordId = id, fileName = name, sortOrder = index)
-                },
-            )
-        }
         requestWidgetRefresh()
+        notifyLocalChange()
         return id
     }
 
@@ -403,11 +486,25 @@ class RecordRepository(
 
     fun observeTags(): Flow<List<AnomalyTagEntity>> = tagDao.observeAll()
 
-    fun observeProfile(): Flow<com.xiaofu.daily.data.local.entity.ProfileEntity?> = profileDao.observeProfile()
+    fun observeProfile(): Flow<ProfileEntity?> = profileDao.observeProfile()
 
-    suspend fun updateProfile(profile: com.xiaofu.daily.data.local.entity.ProfileEntity) {
-        profileDao.upsert(profile.copy(updatedAt = System.currentTimeMillis()))
+    suspend fun updateProfile(profile: ProfileEntity) {
+        val dev = deviceInfoProvider()
+        db.withTransaction {
+            val existing = profileDao.getProfile()
+            val seq = syncDao.nextLocalSeq()
+            profileDao.upsert(
+                profile.copy(
+                    id = 1L,
+                    createdAt = existing?.createdAt?.takeIf { it > 0L } ?: profile.createdAt.takeIf { it > 0L } ?: now(),
+                    updatedAt = nextUpdatedAt(existing?.updatedAt),
+                    updatedByDeviceId = dev.id,
+                    localSeq = seq,
+                ),
+            )
+        }
         requestWidgetRefresh()
+        notifyLocalChange()
     }
 
     fun observeSettings(): Flow<List<SettingEntity>> = settingsDao.observeAll()
@@ -467,12 +564,15 @@ class RecordRepository(
         custom.forEach {
             array.put(org.json.JSONObject().put("name", it.name).put("servings", it.servings))
         }
-        settingsDao.put(SettingEntity(SettingsKeys.FOOD_PRESETS, array.toString()))
+        putSetting(SettingsKeys.FOOD_PRESETS, array.toString())
     }
 
     suspend fun setting(key: String): String? = settingsDao.get(key)
 
-    suspend fun putSetting(key: String, value: String) = settingsDao.put(SettingEntity(key, value))
+    suspend fun putSetting(key: String, value: String) {
+        val changed = db.withTransaction { writeSettingLocked(key, value) }
+        if (changed) notifyLocalChange()
+    }
 
     suspend fun servingGrams(kind: MealKind = MealKind.MAIN): Int {
         val key = if (kind == MealKind.SNACK) SettingsKeys.SNACK_GRAMS else SettingsKeys.SERVING_GRAMS
@@ -488,11 +588,13 @@ class RecordRepository(
 
     // ---------- 药品名 / 疫苗名称 常用标签 ----------
 
-    /** 首次读取时写入默认值落库，使删除默认标签可持久化 */
+    /** 首次读取时以种子态（updated_at=0）落库，使删除默认标签可持久化且不覆盖已同步设备的自定义标签 */
     suspend fun nameTags(key: String): List<String> {
         val raw = settingsDao.get(key) ?: run {
             val initial = DefaultNameTags[key].orEmpty()
-            saveNameTags(key, initial)
+            val array = org.json.JSONArray()
+            initial.forEach { array.put(it) }
+            writeSeedSetting(key, array.toString())
             return initial
         }
         return parseNameTags(raw) ?: DefaultNameTags[key].orEmpty()
@@ -516,20 +618,75 @@ class RecordRepository(
     private suspend fun saveNameTags(key: String, tags: List<String>) {
         val array = org.json.JSONArray()
         tags.forEach { array.put(it) }
-        settingsDao.put(SettingEntity(key, array.toString()))
+        putSetting(key, array.toString())
     }
 
     // ---------- 写入 ----------
 
     private fun now(): Long = System.currentTimeMillis()
 
-    private fun base(type: RecordType, occurredAt: Long, note: String? = null) = RecordEntity(
-        type = type,
-        occurredAt = occurredAt,
-        note = note,
-        createdAt = now(),
-        updatedAt = now(),
-    )
+    private fun base(type: RecordType, occurredAt: Long, note: String? = null): RecordEntity {
+        val dev = deviceInfoProvider()
+        val ts = now()
+        return RecordEntity(
+            type = type,
+            occurredAt = occurredAt,
+            note = note,
+            createdAt = ts,
+            updatedAt = ts,
+            syncId = UUID.randomUUID().toString(),
+            sourceDeviceId = dev.id,
+            sourceDeviceName = dev.name,
+            updatedByDeviceId = dev.id,
+        )
+    }
+
+    private suspend fun saveRecordLocked(
+        existing: RecordEntity?,
+        type: RecordType,
+        occurredAt: Long,
+        build: (RecordEntity) -> RecordEntity,
+    ): Long {
+        val dev = deviceInfoProvider()
+        val seq = syncDao.nextLocalSeq()
+        val seed = existing ?: base(type, occurredAt)
+        val built = build(seed).copy(
+            id = existing?.id ?: 0L,
+            syncId = existing?.syncId ?: seed.syncId,
+            deletedAt = null,
+            sourceDeviceId = existing?.sourceDeviceId ?: seed.sourceDeviceId,
+            sourceDeviceName = existing?.sourceDeviceName ?: seed.sourceDeviceName,
+            createdAt = existing?.createdAt ?: seed.createdAt,
+            updatedAt = nextUpdatedAt(existing?.updatedAt),
+            updatedByDeviceId = dev.id,
+            localSeq = seq,
+        )
+        return if (existing == null) {
+            recordDao.insert(built)
+        } else {
+            recordDao.update(built)
+            existing.id
+        }
+    }
+
+    private suspend fun saveRecordWithPhotos(
+        existing: RecordEntity?,
+        type: RecordType,
+        occurredAt: Long,
+        photoNames: List<String>,
+        build: (RecordEntity) -> RecordEntity,
+    ): Long = db.withTransaction {
+        val id = saveRecordLocked(existing, type, occurredAt, build)
+        photoDao.deleteByRecordId(id)
+        if (photoNames.isNotEmpty()) {
+            photoDao.insertAll(
+                photoNames.mapIndexed { index, name ->
+                    RecordPhotoEntity(recordId = id, fileName = name, sortOrder = index)
+                },
+            )
+        }
+        id
+    }
 
     suspend fun saveWater(
         ml: Int,
@@ -537,17 +694,15 @@ class RecordRepository(
         existing: RecordEntity? = null,
         note: String? = null,
     ): Long {
-        settingsDao.put(SettingEntity(SettingsKeys.LAST_WATER_ML, ml.toString()))
         val cleanNote = note?.trim()?.ifBlank { null }
-        val id = if (existing == null) {
-            recordDao.insert(base(RecordType.WATER, occurredAt, cleanNote).copy(amountMl = ml))
-        } else {
-            recordDao.update(
-                existing.copy(amountMl = ml, occurredAt = occurredAt, note = cleanNote, updatedAt = now()),
-            )
-            existing.id
+        val id = db.withTransaction {
+            writeSettingLocked(SettingsKeys.LAST_WATER_ML, ml.toString())
+            saveRecordLocked(existing, RecordType.WATER, occurredAt) { seed ->
+                seed.copy(amountMl = ml, occurredAt = occurredAt, note = cleanNote)
+            }
         }
         requestWidgetRefresh()
+        notifyLocalChange()
         return id
     }
 
@@ -565,47 +720,45 @@ class RecordRepository(
         val wholeServings = servings.coerceIn(1, 20)
         val grams = gramsPerServing.coerceIn(1, 200)
         val total = wholeServings * grams
-        if (rememberDefaults) {
-            val gramsKey = if (mealKind == MealKind.SNACK) SettingsKeys.SNACK_GRAMS else SettingsKeys.SERVING_GRAMS
-            val servingsKey = if (mealKind == MealKind.SNACK) SettingsKeys.SNACK_SERVINGS else SettingsKeys.LAST_SERVINGS
-            settingsDao.put(SettingEntity(gramsKey, grams.toString()))
-            settingsDao.put(SettingEntity(servingsKey, wholeServings.toString()))
-        }
-        if (mealKind == MealKind.SNACK && !snackType.isNullOrBlank()) {
-            settingsDao.put(SettingEntity(SettingsKeys.LAST_SNACK_TYPE, snackType))
-            settingsDao.put(SettingEntity(SettingsKeys.snackServingsKey(snackType), wholeServings.toString()))
-            settingsDao.put(SettingEntity(SettingsKeys.snackGramsKey(snackType), grams.toString()))
-        }
-        val record = (existing ?: base(RecordType.FOOD, occurredAt)).copy(
-            occurredAt = occurredAt,
-            mealKind = mealKind,
-            servingCount = wholeServings.toDouble(),
-            gramsPerServing = grams,
-            totalGrams = total,
-            snackType = if (mealKind == MealKind.SNACK) snackType else null,
-            note = note?.trim()?.ifBlank { null },
-            updatedAt = now(),
-        )
-        val id = if (existing == null) recordDao.insert(record) else {
-            recordDao.update(record)
-            record.id
+        val cleanNote = note?.trim()?.ifBlank { null }
+        val id = db.withTransaction {
+            if (rememberDefaults) {
+                val gramsKey = if (mealKind == MealKind.SNACK) SettingsKeys.SNACK_GRAMS else SettingsKeys.SERVING_GRAMS
+                val servingsKey = if (mealKind == MealKind.SNACK) SettingsKeys.SNACK_SERVINGS else SettingsKeys.LAST_SERVINGS
+                writeSettingLocked(gramsKey, grams.toString())
+                writeSettingLocked(servingsKey, wholeServings.toString())
+            }
+            if (mealKind == MealKind.SNACK && !snackType.isNullOrBlank()) {
+                writeSettingLocked(SettingsKeys.LAST_SNACK_TYPE, snackType)
+                writeSettingLocked(SettingsKeys.snackServingsKey(snackType), wholeServings.toString())
+                writeSettingLocked(SettingsKeys.snackGramsKey(snackType), grams.toString())
+            }
+            saveRecordLocked(existing, RecordType.FOOD, occurredAt) { seed ->
+                seed.copy(
+                    occurredAt = occurredAt,
+                    mealKind = mealKind,
+                    servingCount = wholeServings.toDouble(),
+                    gramsPerServing = grams,
+                    totalGrams = total,
+                    snackType = if (mealKind == MealKind.SNACK) snackType else null,
+                    note = cleanNote,
+                )
+            }
         }
         requestWidgetRefresh()
+        notifyLocalChange()
         return id
     }
 
     suspend fun saveWeight(grams: Int, occurredAt: Long, note: String?, existing: RecordEntity? = null): Long {
-        settingsDao.put(SettingEntity(SettingsKeys.LAST_WEIGHT_GRAMS, grams.toString()))
-        val record = (existing ?: base(RecordType.WEIGHT, occurredAt)).copy(
-            occurredAt = occurredAt,
-            weightGrams = grams,
-            note = note,
-            updatedAt = now(),
-        )
-        return if (existing == null) recordDao.insert(record) else {
-            recordDao.update(record)
-            record.id
+        val id = db.withTransaction {
+            writeSettingLocked(SettingsKeys.LAST_WEIGHT_GRAMS, grams.toString())
+            saveRecordLocked(existing, RecordType.WEIGHT, occurredAt) { seed ->
+                seed.copy(occurredAt = occurredAt, weightGrams = grams, note = note)
+            }
         }
+        notifyLocalChange()
+        return id
     }
 
     suspend fun saveDeworm(
@@ -617,18 +770,19 @@ class RecordRepository(
         existing: RecordEntity? = null,
     ): Long {
         val due = nextDueDay ?: (occurredAt.toLocalDate().toEpochDay() + dewormCycleDays(kind))
-        val record = (existing ?: base(RecordType.DEWORM, occurredAt)).copy(
-            occurredAt = occurredAt,
-            dewormKind = kind,
-            medicine = medicine,
-            nextDueDate = due,
-            note = note,
-            updatedAt = now(),
-        )
-        return if (existing == null) recordDao.insert(record) else {
-            recordDao.update(record)
-            record.id
+        val id = db.withTransaction {
+            saveRecordLocked(existing, RecordType.DEWORM, occurredAt) { seed ->
+                seed.copy(
+                    occurredAt = occurredAt,
+                    dewormKind = kind,
+                    medicine = medicine,
+                    nextDueDate = due,
+                    note = note,
+                )
+            }
         }
+        notifyLocalChange()
+        return id
     }
 
     suspend fun saveVaccine(
@@ -638,17 +792,18 @@ class RecordRepository(
         note: String?,
         existing: RecordEntity? = null,
     ): Long {
-        val record = (existing ?: base(RecordType.VACCINE, occurredAt)).copy(
-            occurredAt = occurredAt,
-            vaccineName = name,
-            nextDueDate = nextDueDay,
-            note = note,
-            updatedAt = now(),
-        )
-        return if (existing == null) recordDao.insert(record) else {
-            recordDao.update(record)
-            record.id
+        val id = db.withTransaction {
+            saveRecordLocked(existing, RecordType.VACCINE, occurredAt) { seed ->
+                seed.copy(
+                    occurredAt = occurredAt,
+                    vaccineName = name,
+                    nextDueDate = nextDueDay,
+                    note = note,
+                )
+            }
         }
+        notifyLocalChange()
+        return id
     }
 
     suspend fun saveAnomaly(
@@ -660,24 +815,22 @@ class RecordRepository(
         existing: RecordEntity? = null,
         keepPhotoNames: List<String> = emptyList(),
     ): Long {
-        val record = (existing ?: base(RecordType.ANOMALY, occurredAt)).copy(
+        val importedNames = newPhotoUris.mapNotNull { photoStore.import(it) }
+        val names = keepPhotoNames + importedNames
+        val id = saveRecordWithPhotos(
+            existing = existing,
+            type = RecordType.ANOMALY,
             occurredAt = occurredAt,
-            anomalyCategory = category,
-            severity = severity,
-            note = note,
-            updatedAt = now(),
-        )
-        val id = if (existing == null) recordDao.insert(record) else {
-            recordDao.update(record)
-            existing.id
+            photoNames = names,
+        ) { seed ->
+            seed.copy(
+                occurredAt = occurredAt,
+                anomalyCategory = category,
+                severity = severity,
+                note = note,
+            )
         }
-        val names = keepPhotoNames + newPhotoUris.mapNotNull { photoStore.import(it) }
-        photoDao.deleteByRecordId(id)
-        if (names.isNotEmpty()) {
-            photoDao.insertAll(names.mapIndexed { index, name ->
-                RecordPhotoEntity(recordId = id, fileName = name, sortOrder = index)
-            })
-        }
+        notifyLocalChange()
         return id
     }
 
@@ -693,31 +846,38 @@ class RecordRepository(
         existing: RecordEntity? = null,
         keepPhotoNames: List<String> = emptyList(),
     ): Long {
-        val record = (existing ?: base(RecordType.VET, occurredAt)).copy(
+        val importedNames = newPhotoUris.mapNotNull { photoStore.import(it) }
+        val names = keepPhotoNames + importedNames
+        val id = saveRecordWithPhotos(
+            existing = existing,
+            type = RecordType.VET,
             occurredAt = occurredAt,
-            vetHospital = hospital?.trim()?.ifBlank { null },
-            vetDoctor = doctor?.trim()?.ifBlank { null },
-            vetDiagnosis = diagnosis?.trim()?.ifBlank { null },
-            vetCostYuan = costYuan,
-            note = note?.trim()?.ifBlank { null },
-            updatedAt = now(),
-        )
-        val id = if (existing == null) recordDao.insert(record) else {
-            recordDao.update(record)
-            existing.id
+            photoNames = names,
+        ) { seed ->
+            seed.copy(
+                occurredAt = occurredAt,
+                vetHospital = hospital?.trim()?.ifBlank { null },
+                vetDoctor = doctor?.trim()?.ifBlank { null },
+                vetDiagnosis = diagnosis?.trim()?.ifBlank { null },
+                vetCostYuan = costYuan,
+                note = note?.trim()?.ifBlank { null },
+            )
         }
-        val names = keepPhotoNames + newPhotoUris.mapNotNull { photoStore.import(it) }
-        photoDao.deleteByRecordId(id)
-        if (names.isNotEmpty()) {
-            photoDao.insertAll(names.mapIndexed { index, name ->
-                RecordPhotoEntity(recordId = id, fileName = name, sortOrder = index)
-            })
-        }
+        notifyLocalChange()
         return id
     }
 
     suspend fun deleteTag(id: Long) {
-        tagDao.deleteCustom(id)
+        val changed = db.withTransaction {
+            val existing = tagDao.getById(id) ?: return@withTransaction false
+            if (existing.isPreset || existing.deletedAt != null) return@withTransaction false
+            val dev = deviceInfoProvider()
+            val seq = syncDao.nextLocalSeq()
+            val ts = now()
+            tagDao.softDeleteCustom(id, ts, nextUpdatedAt(existing.updatedAt), dev.id, seq)
+            true
+        }
+        if (changed) notifyLocalChange()
     }
 
     suspend fun typeOrder(): List<RecordType> {
@@ -730,15 +890,49 @@ class RecordRepository(
     }
 
     suspend fun saveTypeOrder(order: List<RecordType>) {
-        settingsDao.put(SettingEntity(SettingsKeys.TYPE_ORDER, order.joinToString(",") { it.name }))
+        putSetting(SettingsKeys.TYPE_ORDER, order.joinToString(",") { it.name })
     }
 
     suspend fun addTag(name: String) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
-        tagDao.insertIgnore(
-            AnomalyTagEntity(name = trimmed, isPreset = false, sortOrder = tagDao.maxSortOrder() + 1),
-        )
+        val changed = db.withTransaction {
+            val existing = tagDao.getByName(trimmed)
+            val dev = deviceInfoProvider()
+            when {
+                existing == null -> {
+                    val seq = syncDao.nextLocalSeq()
+                    tagDao.insert(
+                        AnomalyTagEntity(
+                            name = trimmed,
+                            isPreset = false,
+                            sortOrder = tagDao.maxSortOrder() + 1,
+                            updatedAt = nextUpdatedAt(),
+                            deletedAt = null,
+                            updatedByDeviceId = dev.id,
+                            localSeq = seq,
+                        ),
+                    )
+                    true
+                }
+
+                existing.deletedAt != null -> {
+                    val seq = syncDao.nextLocalSeq()
+                    tagDao.update(
+                        existing.copy(
+                            deletedAt = null,
+                            updatedAt = nextUpdatedAt(existing.updatedAt),
+                            updatedByDeviceId = dev.id,
+                            localSeq = seq,
+                        ),
+                    )
+                    true
+                }
+
+                else -> false
+            }
+        }
+        if (changed) notifyLocalChange()
     }
 
     suspend fun photoNames(recordId: Long): List<String> =
@@ -767,24 +961,48 @@ class RecordRepository(
     suspend fun recordById(id: Long): RecordEntity? = recordDao.getById(id)
 
     suspend fun deleteWithSnapshot(id: Long): RecordSnapshot? {
-        val record = recordDao.getById(id) ?: return null
-        val photos = firstValue(photoDao.observeByRecord(id))
-        recordDao.deleteById(id)
+        val snapshot = db.withTransaction {
+            val record = recordDao.getById(id) ?: return@withTransaction null
+            val photos = photoDao.getByRecordId(id)
+            val dev = deviceInfoProvider()
+            val seq = syncDao.nextLocalSeq()
+            val ts = now()
+            // 软删除保留 record_photos 行，既支持撤销也确保墓碑可同步至其他手机
+            recordDao.softDeleteById(id, ts, nextUpdatedAt(record.updatedAt), dev.id, seq)
+            RecordSnapshot(record, photos)
+        } ?: return null
         requestWidgetRefresh()
-        return RecordSnapshot(record, photos)
+        notifyLocalChange()
+        return snapshot
     }
 
     suspend fun restore(snapshot: RecordSnapshot) {
-        val restored = snapshot.record.copy(id = 0, updatedAt = now())
-        val newId = recordDao.insert(restored)
-        if (snapshot.photos.isNotEmpty()) {
-            photoDao.insertAll(
-                snapshot.photos.mapIndexed { index, photo ->
-                    photo.copy(id = 0, recordId = newId, sortOrder = index)
-                },
-            )
+        db.withTransaction {
+            val dev = deviceInfoProvider()
+            val seq = syncDao.nextLocalSeq()
+            val existing = recordDao.getRawById(snapshot.record.id)
+            if (existing != null && existing.syncId == snapshot.record.syncId) {
+                recordDao.restoreById(existing.id, nextUpdatedAt(existing.updatedAt), dev.id, seq)
+            } else {
+                val restored = snapshot.record.copy(
+                    id = 0,
+                    deletedAt = null,
+                    updatedAt = nextUpdatedAt(snapshot.record.updatedAt),
+                    updatedByDeviceId = dev.id,
+                    localSeq = seq,
+                )
+                val newId = recordDao.insert(restored)
+                if (snapshot.photos.isNotEmpty()) {
+                    photoDao.insertAll(
+                        snapshot.photos.mapIndexed { index, photo ->
+                            photo.copy(id = 0, recordId = newId, sortOrder = index)
+                        },
+                    )
+                }
+            }
         }
         requestWidgetRefresh()
+        notifyLocalChange()
     }
 
     private suspend fun <T> firstValue(flow: Flow<T>): T = flow.first()
@@ -831,7 +1049,8 @@ class PhotoStore(private val context: Context) {
                 decoded
             }
 
-            val name = "r_${System.currentTimeMillis()}_${(0..999).random()}.jpg"
+            val suffix = UUID.randomUUID().toString().replace("-", "").take(8)
+            val name = "r_${System.currentTimeMillis()}_$suffix.jpg"
             FileOutputStream(File(dir, name)).use { out ->
                 scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
             }

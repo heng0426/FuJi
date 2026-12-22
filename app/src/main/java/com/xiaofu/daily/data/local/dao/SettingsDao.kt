@@ -15,6 +15,12 @@ interface SettingsDao {
     @Query("SELECT value FROM settings WHERE `key` = :key")
     suspend fun get(key: String): String?
 
+    @Query("SELECT * FROM settings WHERE `key` = :key")
+    suspend fun getRow(key: String): SettingEntity?
+
+    @Query("SELECT * FROM settings WHERE local_seq > :sinceSeq ORDER BY local_seq ASC")
+    suspend fun getChangedSince(sinceSeq: Long): List<SettingEntity>
+
     @Upsert
     suspend fun put(setting: SettingEntity)
 

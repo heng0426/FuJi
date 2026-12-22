@@ -122,23 +122,20 @@ private enum class WaterEntryMode {
     }
 }
 
-/** 水瓶 / 水碗的剩余各存一份，只在本机，不进数据库与备份；保存后带入下次的「上次剩余」 */
+/** 水瓶 / 水碗剩余量存 Room settings（参与局域网同步与备份）；保存后带入下次的「上次剩余」 */
 private object WaterSourceMemory {
-    private const val PREFS = "xiaofu_prefs"
-    private const val BOTTLE_KEY = "water_bottle_last_left"
-    private const val BOWL_KEY = "water_bowl_last_left"
-
     private fun key(mode: WaterEntryMode): String =
-        if (mode == WaterEntryMode.BOWL) BOWL_KEY else BOTTLE_KEY
+        if (mode == WaterEntryMode.BOWL) SettingsKeys.WATER_BOWL_LAST_LEFT else SettingsKeys.WATER_BOTTLE_LAST_LEFT
 
-    fun readLeft(context: Context, mode: WaterEntryMode): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key(mode), "").orEmpty()
+    suspend fun readLeft(context: Context, mode: WaterEntryMode): String {
+        if (mode == WaterEntryMode.DIRECT) return ""
+        AppContainer.repository.migrateWaterSourcesIfNeeded(context)
+        return AppContainer.repository.waterSourceLeft(key(mode))
+    }
 
-    fun writeLeft(context: Context, mode: WaterEntryMode, left: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(key(mode), left)
-            .apply()
+    suspend fun writeLeft(mode: WaterEntryMode, left: String) {
+        if (mode == WaterEntryMode.DIRECT) return
+        AppContainer.repository.setWaterSourceLeft(key(mode), left)
     }
 }
 
@@ -165,11 +162,20 @@ fun WaterSheet(
         mutableStateOf(if (editing == null) WaterEntryMode.read(context) else WaterEntryMode.DIRECT)
     }
     var text by remember { mutableStateOf((editing?.amountMl ?: lastMl).toString()) }
-    // 水瓶与水碗各自记住上次剩余，互不覆盖
-    var lastLeftByMode by remember {
-        mutableStateOf(
-            WaterEntryMode.entries.associateWith { WaterSourceMemory.readLeft(context, it) },
-        )
+    val sheetScope = rememberCoroutineScope()
+    // 水瓶与水碗各自记住上次剩余（从 Room 异步加载并同步多机，避免覆盖用户已输入的草稿）
+    var lastLeftByMode by remember { mutableStateOf<Map<WaterEntryMode, String>>(emptyMap()) }
+    var lastLeftTouched by remember { mutableStateOf<Set<WaterEntryMode>>(emptySet()) }
+    LaunchedEffect(editing == null) {
+        if (editing == null) {
+            val bottle = runCatching { WaterSourceMemory.readLeft(context, WaterEntryMode.BOTTLE) }.getOrDefault("")
+            val bowl = runCatching { WaterSourceMemory.readLeft(context, WaterEntryMode.BOWL) }.getOrDefault("")
+            lastLeftByMode = buildMap {
+                putAll(lastLeftByMode)
+                if (WaterEntryMode.BOTTLE !in lastLeftTouched) put(WaterEntryMode.BOTTLE, bottle)
+                if (WaterEntryMode.BOWL !in lastLeftTouched) put(WaterEntryMode.BOWL, bowl)
+            }
+        }
     }
     var nowLeftText by remember { mutableStateOf("") }
     val lastLeftText = lastLeftByMode[mode].orEmpty()
@@ -258,7 +264,10 @@ fun WaterSheet(
                                 Spacer(Modifier.height(6.dp))
                                 BigNumberField(
                                     value = lastLeftText,
-                                    onValueChange = { lastLeftByMode = lastLeftByMode + (mode to it) },
+                                    onValueChange = {
+                                        lastLeftTouched = lastLeftTouched + mode
+                                        lastLeftByMode = lastLeftByMode + (mode to it)
+                                    },
                                     unit = "ml",
                                     compact = true,
                                 )
@@ -302,17 +311,19 @@ fun WaterSheet(
                         when {
                             mode == WaterEntryMode.DIRECT -> value?.let { onSave(it, occurredAt, note) }
                             sourceMl != null -> {
-                                WaterSourceMemory.writeLeft(
-                                    context,
-                                    mode,
-                                    nowLeftText.toIntOrNull()?.toString() ?: "0",
-                                )
+                                val nextLeft = nowLeftText.toIntOrNull()?.toString() ?: "0"
+                                val activeMode = mode
+                                sheetScope.launch { WaterSourceMemory.writeLeft(activeMode, nextLeft) }
                                 onSave(sourceMl, occurredAt, note)
                             }
                             else -> {
                                 // 只填上次剩余：只记住这个值，不记喝水
-                                WaterSourceMemory.writeLeft(context, mode, lastLeftText)
-                                onDismiss()
+                                val savedLeft = lastLeftText
+                                val activeMode = mode
+                                sheetScope.launch {
+                                    WaterSourceMemory.writeLeft(activeMode, savedLeft)
+                                    onDismiss()
+                                }
                             }
                         }
                     },
@@ -814,6 +825,15 @@ fun DetailSheet(
                 .map { AppContainer.repository.photoFile(it) }
         }.getOrDefault(emptyList())
     }
+    val sourceDeviceName by produceState<String?>(
+        initialValue = record.sourceDeviceName?.takeIf { it.isNotBlank() },
+        record.sourceDeviceId,
+        record.sourceDeviceName,
+    ) {
+        value = runCatching {
+            AppContainer.repository.resolveDeviceName(record.sourceDeviceId, record.sourceDeviceName)
+        }.getOrNull()
+    }
     // 预览挂在 App 根窗口上，先关掉底部弹窗，关闭预览后再恢复详情
     val openViewer: (Int) -> Unit = { index ->
         viewerHost?.let { host ->
@@ -892,6 +912,7 @@ fun DetailSheet(
                     }
                 }
             }
+            sourceDeviceName?.let { DetailRow("记录自", it) }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

@@ -18,9 +18,19 @@ interface PhotoDao {
     @Query("SELECT * FROM record_photos WHERE record_id = :recordId ORDER BY sort_order ASC")
     fun observeByRecord(recordId: Long): Flow<List<RecordPhotoEntity>>
 
+    @Query("SELECT * FROM record_photos WHERE record_id = :recordId ORDER BY sort_order ASC")
+    suspend fun getByRecordId(recordId: Long): List<RecordPhotoEntity>
+
     /** 照片墙批量读取：多条记录的照片，按记录与排序返回 */
     @Query("SELECT * FROM record_photos WHERE record_id IN (:recordIds) ORDER BY record_id ASC, sort_order ASC")
     suspend fun getByRecordIds(recordIds: List<Long>): List<RecordPhotoEntity>
+
+    /** 仅未删除记录引用的照片文件名（供备份与同步缺口检测） */
+    @Query(
+        "SELECT DISTINCT p.file_name FROM record_photos p " +
+            "INNER JOIN records r ON p.record_id = r.id WHERE r.deleted_at IS NULL",
+    )
+    suspend fun getActiveReferencedFileNames(): List<String>
 
     // ---- 备份/恢复 ----
 

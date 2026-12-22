@@ -8,9 +8,10 @@ import com.xiaofu.daily.data.local.model.DewormKind
 import com.xiaofu.daily.data.local.model.MealKind
 import com.xiaofu.daily.data.local.model.RecordType
 import com.xiaofu.daily.data.local.model.Severity
+import java.util.UUID
 
 /**
- * 核心记录表（单表多态）：六类记录共用，类型专属列可空。
+ * 核心记录表（单表多态）：八类记录共用，类型专属列可空。
  * 哪类记录必填哪些列由仓储层校验，DB 不做类型级约束。
  */
 @Entity(
@@ -19,6 +20,8 @@ import com.xiaofu.daily.data.local.model.Severity
         Index(value = ["occurred_at"]),
         Index(value = ["type", "occurred_at"]),
         Index(value = ["next_due_date"]),
+        Index(value = ["sync_id"], unique = true),
+        Index(value = ["local_seq"]),
     ],
 )
 data class RecordEntity(
@@ -38,6 +41,26 @@ data class RecordEntity(
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+
+    // ---- 局域网多机同步 ----
+    /** 全局唯一记录 UUID（存量由内容指纹生成，新记录随机 UUID） */
+    @ColumnInfo(name = "sync_id")
+    val syncId: String = UUID.randomUUID().toString(),
+    /** 软删除墓碑时间戳；非空表示已删除但保留元数据以传播给其他设备 */
+    @ColumnInfo(name = "deleted_at")
+    val deletedAt: Long? = null,
+    /** 创建记录的设备 UUID（迁移前的旧记录为 null） */
+    @ColumnInfo(name = "source_device_id")
+    val sourceDeviceId: String? = null,
+    /** 创建时的设备昵称快照；详情页优先取最新昵称，查不到再回退此值 */
+    @ColumnInfo(name = "source_device_name")
+    val sourceDeviceName: String? = null,
+    /** 最后修改设备 UUID（LWW 时间相等时做确定性平局裁决） */
+    @ColumnInfo(name = "updated_by_device_id", defaultValue = "")
+    val updatedByDeviceId: String = "",
+    /** 本机单调递增变更序号，驱动增量拉取 */
+    @ColumnInfo(name = "local_seq", defaultValue = "0")
+    val localSeq: Long = 0L,
 
     // ---- 喝水 ----
     @ColumnInfo(name = "amount_ml")

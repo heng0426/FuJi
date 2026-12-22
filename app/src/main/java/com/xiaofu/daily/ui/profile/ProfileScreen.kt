@@ -67,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xiaofu.daily.R
+import com.xiaofu.daily.AppContainer
 import com.xiaofu.daily.data.SettingsKeys
 import com.xiaofu.daily.data.local.entity.ProfileEntity
 import com.xiaofu.daily.data.local.model.Gender
@@ -104,6 +105,7 @@ fun ProfileScreen(
     vm: ProfileViewModel,
     modifier: Modifier = Modifier,
     onMessage: (String) -> Unit = {},
+    onOpenSync: () -> Unit = {},
     onOpenNavTuning: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
@@ -116,6 +118,19 @@ fun ProfileScreen(
     var updateNotifyEnabled by remember { mutableStateOf(UpdateStore.notifyEnabled(context)) }
     val profile by vm.profile.collectAsState()
     val settings by vm.settings.collectAsState()
+    val syncPeers by AppContainer.sync.peers.collectAsState(initial = emptyList())
+    val syncSubtitle = remember(syncPeers) {
+        if (syncPeers.isEmpty()) {
+            "未配对设备"
+        } else {
+            val latest = syncPeers.maxOfOrNull { it.lastSyncedAt } ?: 0L
+            if (latest > 0L) {
+                "已配对 ${syncPeers.size} 台 · 上次 ${Fmt.shortDateTime(latest)}"
+            } else {
+                "已配对 ${syncPeers.size} 台"
+            }
+        }
+    }
 
     var editProfile by remember { mutableStateOf(false) }
     var editCycle by remember { mutableStateOf(false) }
@@ -211,6 +226,19 @@ fun ProfileScreen(
                         title = "关于",
                         value = "版本 $versionName",
                         onClick = { showAbout = true },
+                        last = true,
+                    )
+                }
+            }
+        }
+        item(key = "sync") {
+            CardSurface(contentPadding = 0.dp) {
+                Column(Modifier.padding(horizontal = 18.dp, vertical = 2.dp)) {
+                    SettingRow(
+                        iconRes = R.drawable.ic_ms_sync,
+                        title = "局域网同步",
+                        value = syncSubtitle,
+                        onClick = onOpenSync,
                         last = true,
                     )
                 }

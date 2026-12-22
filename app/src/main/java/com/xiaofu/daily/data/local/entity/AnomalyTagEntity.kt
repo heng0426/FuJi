@@ -20,4 +20,13 @@ data class AnomalyTagEntity(
     val isPreset: Boolean,
     @ColumnInfo(name = "sort_order")
     val sortOrder: Int,
+    @ColumnInfo(name = "updated_at", defaultValue = "0")
+    val updatedAt: Long = 0L,
+    /** 自定义标签软删除墓碑（预设标签不可删） */
+    @ColumnInfo(name = "deleted_at")
+    val deletedAt: Long? = null,
+    @ColumnInfo(name = "updated_by_device_id", defaultValue = "")
+    val updatedByDeviceId: String = "",
+    @ColumnInfo(name = "local_seq", defaultValue = "0")
+    val localSeq: Long = 0L,
 )

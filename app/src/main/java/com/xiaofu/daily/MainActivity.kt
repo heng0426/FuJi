@@ -39,6 +39,16 @@ class MainActivity : ComponentActivity() {
         super.attachBaseContext(newBase.createConfigurationContext(config))
     }
 
+    override fun onStart() {
+        super.onStart()
+        AppContainer.sync.onAppStarted()
+    }
+
+    override fun onStop() {
+        AppContainer.sync.onAppStopped()
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         // App 内写入记录或改档案后，回到桌面时小组件与最新数据一致

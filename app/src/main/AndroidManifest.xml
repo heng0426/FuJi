@@ -5,6 +5,10 @@
     <!-- 应用内升级：检查版本清单、下载 APK -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 局域网多机同步：Wi-Fi 状态判定与 mDNS/广播接收（均为安装期普通权限，无定位/相机弹窗） -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <application
         android:name=".XiaoFuApplication"

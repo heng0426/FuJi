@@ -12,4 +12,10 @@ data class SettingEntity(
     val key: String,
     @ColumnInfo(name = "value")
     val value: String,
+    @ColumnInfo(name = "updated_at", defaultValue = "0")
+    val updatedAt: Long = 0L,
+    @ColumnInfo(name = "updated_by_device_id", defaultValue = "")
+    val updatedByDeviceId: String = "",
+    @ColumnInfo(name = "local_seq", defaultValue = "0")
+    val localSeq: Long = 0L,
 )

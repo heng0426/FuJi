@@ -73,6 +73,8 @@ import com.xiaofu.daily.data.local.entity.ProfileEntity
 import com.xiaofu.daily.data.local.model.Gender
 import com.xiaofu.daily.ui.backup.BackupSection
 import com.xiaofu.daily.ui.components.CardSurface
+import com.xiaofu.daily.ui.components.LocalPhotoViewerHost
+import com.xiaofu.daily.ui.components.ViewerPhoto
 import com.xiaofu.daily.ui.components.bottomBarAwarePadding
 import com.xiaofu.daily.ui.components.PillChip
 import com.xiaofu.daily.ui.components.PrimaryButton
@@ -110,6 +112,7 @@ fun ProfileScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val viewerHost = LocalPhotoViewerHost.current
     val versionName = remember { ApkInstaller.currentVersionName(context) }
     val versionCode = remember { ApkInstaller.currentVersionCode(context) }
     val updateState by UpdateManager.state.collectAsState()
@@ -169,9 +172,21 @@ fun ProfileScreen(
             }
         }
         item(key = "profile") {
+            val avatarFile = remember(profile?.photoFile) {
+                profile?.photoFile?.let { AppContainer.repository.photoFile(it) }
+            }
             CardSurface {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ProfileAvatar(photoFile = profile?.photoFile)
+                    ProfileAvatar(
+                        photoFile = profile?.photoFile,
+                        onClick = avatarFile?.let { file ->
+                            {
+                                if (file.isFile) {
+                                    viewerHost?.show(listOf(ViewerPhoto(file)), initialIndex = 0)
+                                }
+                            }
+                        },
+                    )
                     Column(Modifier.weight(1f).padding(start = 14.dp)) {
                         Text(profile?.name ?: "小福", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
                         Text(
@@ -707,6 +722,7 @@ private fun ProfileAvatar(
     pickedUri: Uri? = null,
     size: androidx.compose.ui.unit.Dp = 56.dp,
     radius: androidx.compose.ui.unit.Dp = 20.dp,
+    onClick: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -732,7 +748,14 @@ private fun ProfileAvatar(
         Modifier
             .size(size)
             .clip(RoundedCornerShape(radius))
-            .background(cs.primaryContainer),
+            .background(cs.primaryContainer)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(onClickLabel = "放大查看头像", onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (bitmap != null) {

@@ -489,9 +489,6 @@ fun VaccineEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: 
 
 // ===================== 异常 =====================
 
-/** 每条记录的照片上限：与详情页缩略图、预览共用同一取值 */
-private const val MAX_PHOTOS = 9
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AnomalyEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Long? = null, onBack: () -> Unit) {
@@ -539,11 +536,10 @@ fun AnomalyEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: 
         }
     }
 
-    val remaining = (MAX_PHOTOS - existingPhotos.size - newUris.size).coerceAtLeast(0)
     val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(maxItems = MAX_PHOTOS),
+        ActivityResultContracts.PickMultipleVisualMedia(),
     ) { picked ->
-        newUris = (newUris + picked).take(MAX_PHOTOS - existingPhotos.size)
+        newUris = newUris + picked
     }
 
     EditorScaffold(
@@ -598,7 +594,7 @@ fun AnomalyEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: 
             onSelect = { index -> severityIndex = index },
         )
         PickerRow("时间", Fmt.detailTime(occurredAt)) { showPicker = true }
-        FormLabel("照片", badge = "最多 9 张", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
+        FormLabel("照片", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -618,10 +614,8 @@ fun AnomalyEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: 
                     onClick = { openPhotoPreview(existingPhotos.size + index) },
                 )
             }
-            if (remaining > 0) {
-                AddPhotoTile {
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }
+            AddPhotoTile {
+                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
         }
         FormLabel("备注", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -714,11 +708,10 @@ fun VetEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Long
         }
     }
 
-    val remaining = (MAX_PHOTOS - existingPhotos.size - newUris.size).coerceAtLeast(0)
     val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(maxItems = MAX_PHOTOS),
+        ActivityResultContracts.PickMultipleVisualMedia(),
     ) { picked ->
-        newUris = (newUris + picked).take(MAX_PHOTOS - existingPhotos.size)
+        newUris = newUris + picked
     }
 
     EditorScaffold(
@@ -770,7 +763,7 @@ fun VetEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Long
             placeholder = "0",
         )
         PickerRow("时间", Fmt.detailTime(occurredAt)) { showPicker = true }
-        FormLabel("照片", badge = "最多 9 张", badgeColor = optional)
+        FormLabel("照片", badge = "选填", badgeColor = optional)
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -790,12 +783,10 @@ fun VetEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Long
                     onClick = { openPhotoPreview(existingPhotos.size + index) },
                 )
             }
-            if (remaining > 0) {
-                AddPhotoTile {
-                    picker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
-                }
+            AddPhotoTile {
+                picker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
             }
         }
         FormLabel("备注", badge = "选填", badgeColor = optional)
@@ -955,11 +946,10 @@ fun BrushEditor(
         }
     }
 
-    val remaining = (MAX_PHOTOS - existingPhotos.size - newUris.size).coerceAtLeast(0)
     val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(maxItems = MAX_PHOTOS),
+        ActivityResultContracts.PickMultipleVisualMedia(),
     ) { picked ->
-        newUris = (newUris + picked).take(MAX_PHOTOS - existingPhotos.size)
+        newUris = newUris + picked
     }
 
     EditorScaffold(
@@ -1021,7 +1011,7 @@ fun BrushEditor(
         FormLabel("口腔状态", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
         NoteFieldBox(value = mouthStatus, onValueChange = { mouthStatus = it }, placeholder = "")
 
-        FormLabel("照片", badge = "最多 9 张", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
+        FormLabel("照片", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1041,10 +1031,8 @@ fun BrushEditor(
                     onClick = { openPhotoPreview(existingPhotos.size + index) },
                 )
             }
-            if (remaining > 0) {
-                AddPhotoTile {
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }
+            AddPhotoTile {
+                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
         }
         FormLabel("备注", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)

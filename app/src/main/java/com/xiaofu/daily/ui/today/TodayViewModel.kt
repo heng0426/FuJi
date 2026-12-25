@@ -132,7 +132,16 @@ class TodayViewModel(private val repo: RecordRepository) : ViewModel() {
         note: String?,
         existing: RecordEntity?,
         at: Long? = null,
-    ) = repo.saveWeight(grams, at ?: existing?.occurredAt ?: System.currentTimeMillis(), note, existing)
+        photos: List<Uri> = emptyList(),
+        keepPhotoNames: List<String> = emptyList(),
+    ) = repo.saveWeight(
+        grams,
+        at ?: existing?.occurredAt ?: System.currentTimeMillis(),
+        note,
+        existing,
+        photos,
+        keepPhotoNames,
+    )
 
     suspend fun saveDeworm(
         kind: DewormKind,

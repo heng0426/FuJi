@@ -903,6 +903,11 @@ fun DetailSheet(
                     RecordPhotoStrip(photos, openViewer)
                 }
 
+                RecordType.WEIGHT -> {
+                    record.note?.takeIf { it.isNotBlank() }?.let { DetailRow("备注", it, multiline = true) }
+                    RecordPhotoStrip(photos, openViewer)
+                }
+
                 else -> {
                     record.note?.takeIf { it.isNotBlank() }?.let { DetailRow("备注", it, multiline = true) }
                     if (record.type == RecordType.DEWORM || record.type == RecordType.VACCINE) {

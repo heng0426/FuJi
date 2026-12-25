@@ -750,10 +750,24 @@ class RecordRepository(
         return id
     }
 
-    suspend fun saveWeight(grams: Int, occurredAt: Long, note: String?, existing: RecordEntity? = null): Long {
+    suspend fun saveWeight(
+        grams: Int,
+        occurredAt: Long,
+        note: String?,
+        existing: RecordEntity? = null,
+        newPhotoUris: List<Uri> = emptyList(),
+        keepPhotoNames: List<String> = emptyList(),
+    ): Long {
+        val importedNames = newPhotoUris.mapNotNull { photoStore.import(it) }
+        val names = keepPhotoNames + importedNames
         val id = db.withTransaction {
             writeSettingLocked(SettingsKeys.LAST_WEIGHT_GRAMS, grams.toString())
-            saveRecordLocked(existing, RecordType.WEIGHT, occurredAt) { seed ->
+            saveRecordWithPhotos(
+                existing = existing,
+                type = RecordType.WEIGHT,
+                occurredAt = occurredAt,
+                photoNames = names,
+            ) { seed ->
                 seed.copy(occurredAt = occurredAt, weightGrams = grams, note = note)
             }
         }

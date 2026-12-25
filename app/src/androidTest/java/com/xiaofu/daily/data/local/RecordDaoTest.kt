@@ -251,6 +251,29 @@ class RecordDaoTest {
     }
 
     @Test
+    fun saveWeightKeepsAndClearsPhotos() = runBlocking {
+        val repo = RecordRepository(db, ApplicationProvider.getApplicationContext())
+        val id = repo.saveWeight(
+            grams = 4_200,
+            occurredAt = dayStart + 1_000,
+            note = null,
+            keepPhotoNames = listOf("a.jpg", "b.jpg"),
+        )
+        assertEquals(listOf("a.jpg", "b.jpg"), repo.photoNames(id))
+
+        val saved = requireNotNull(recordDao.getById(id))
+        repo.saveWeight(
+            grams = 4_300,
+            occurredAt = dayStart + 2_000,
+            note = "复查",
+            existing = saved,
+            keepPhotoNames = listOf("b.jpg"),
+        )
+        assertEquals(listOf("b.jpg"), repo.photoNames(id))
+        assertEquals("复查", recordDao.getById(id)?.note)
+    }
+
+    @Test
     fun openingDatabaseNormalizesHistoricalHalfServings() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "normalize-test.db"

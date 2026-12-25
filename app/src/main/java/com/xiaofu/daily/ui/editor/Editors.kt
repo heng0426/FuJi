@@ -157,6 +157,7 @@ private fun nowMillis(): Long = System.currentTimeMillis()
 
 // ===================== 体重 =====================
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WeightEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: Long? = null, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -173,6 +174,34 @@ fun WeightEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: L
     var note by remember { mutableStateOf(record?.note ?: "") }
     var occurredAt by remember { mutableStateOf(record?.occurredAt ?: initialOccurredAt ?: nowMillis()) }
     var showPicker by remember { mutableStateOf(false) }
+
+    var existingPhotos by remember { mutableStateOf<List<String>>(emptyList()) }
+    var newUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    LaunchedEffect(record?.id) {
+        existingPhotos = record?.let { vm.photoNames(it.id) } ?: emptyList()
+    }
+
+    val viewerHost = LocalPhotoViewerHost.current
+    val context = LocalContext.current
+    // 点击缩略图全屏预览：已有照片直接映射，新选的照片先落成缓存文件
+    val openPhotoPreview: (Int) -> Unit = { index ->
+        scope.launch {
+            val files = buildList {
+                existingPhotos.forEach { name -> vm.photoFile(name)?.let { add(it) } }
+                newUris.forEach { uri -> previewFileOf(context, uri)?.let { add(it) } }
+            }
+            if (files.isNotEmpty()) {
+                viewerHost?.show(files.map { ViewerPhoto(it) }, index.coerceIn(0, files.lastIndex))
+            }
+        }
+    }
+
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(),
+    ) { picked ->
+        newUris = newUris + picked
+    }
+
     val jin = jinText.toDoubleOrNull()
     val valid = jin != null && jin in 0.1..50.0
 
@@ -184,7 +213,14 @@ fun WeightEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: L
             val value = jin
             if (value != null) {
                 scope.launch {
-                    vm.saveWeight((value * 500).roundToInt(), note.ifBlank { null }, record, occurredAt)
+                    vm.saveWeight(
+                        grams = (value * 500).roundToInt(),
+                        note = note.ifBlank { null },
+                        existing = record,
+                        at = occurredAt,
+                        photos = newUris,
+                        keepPhotoNames = existingPhotos,
+                    )
                     onBack()
                 }
             }
@@ -199,6 +235,30 @@ fun WeightEditor(vm: TodayViewModel, record: RecordEntity?, initialOccurredAt: L
             allowDecimal = true,
         )
         PickerRow("时间", Fmt.detailTime(occurredAt)) { showPicker = true }
+        FormLabel("照片", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            existingPhotos.forEachIndexed { index, fileName ->
+                PhotoTile(
+                    file = vm.photoFile(fileName),
+                    onRemove = { existingPhotos = existingPhotos - fileName },
+                    onClick = { openPhotoPreview(index) },
+                )
+            }
+            newUris.forEachIndexed { index, uri ->
+                PhotoTile(
+                    uri = uri,
+                    onRemove = { newUris = newUris - uri },
+                    onClick = { openPhotoPreview(existingPhotos.size + index) },
+                )
+            }
+            AddPhotoTile {
+                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+        }
         FormLabel("备注", badge = "选填", badgeColor = MaterialTheme.colorScheme.onSurfaceVariant)
         NoteFieldBox(value = note, onValueChange = { note = it }, placeholder = "")
     }

@@ -1,6 +1,5 @@
 package com.xiaofu.daily.ui.components
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
@@ -33,7 +32,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.res.painterResource
@@ -211,20 +209,10 @@ private fun MomentInlineThumb(
 ) {
     val cs = MaterialTheme.colorScheme
     val bitmap by produceState<ImageBitmap?>(initialValue = null, file.path) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.path, bounds)
-                var sample = 1
-                while (bounds.outWidth / sample > 256 && bounds.outHeight / sample > 256) {
-                    sample *= 2
-                }
-                BitmapFactory.decodeFile(
-                    file.path,
-                    BitmapFactory.Options().apply { inSampleSize = sample },
-                )?.asImageBitmap()
-            }.getOrNull()
-        }
+        value = withContext(Dispatchers.IO) { decodePhotoBitmap(file, maxSide = 256) }
+    }
+    val isMotion by produceState(initialValue = false, file.path) {
+        value = withContext(Dispatchers.IO) { MotionPhotoCache.isMotionPhoto(file) }
     }
     Box(
         modifier = Modifier
@@ -241,6 +229,12 @@ private fun MomentInlineThumb(
                 contentDescription = "碎碎念照片",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
+            )
+        }
+        if (isMotion && overflowCount == 0) {
+            MotionPhotoBadge(
+                compact = true,
+                modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
             )
         }
         if (overflowCount > 0) {

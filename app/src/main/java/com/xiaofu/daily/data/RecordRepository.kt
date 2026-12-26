@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import androidx.room.withTransaction
 import com.xiaofu.daily.data.local.XiaoFuDatabase
 import com.xiaofu.daily.data.local.entity.AnomalyTagEntity
@@ -1103,7 +1104,11 @@ class RecordRepository(
     }
 }
 
-/** 照片存储：长边 2560px、JPEG 90%（设计规范 §2 与数据模型 §5） */
+/**
+ * 照片存储：
+ * - 普通照片：长边 2560px、JPEG 90%（ImageDecoder 自动校正 EXIF 方向）
+ * - 实况照片（Motion Photo 且 <= 25 MB）：原样落盘为 .jpg，完整保留 XMP 与尾部 MP4 视频流
+ */
 class PhotoStore(private val context: Context) {
 
     private val dir: File
@@ -1112,33 +1117,125 @@ class PhotoStore(private val context: Context) {
     fun file(name: String): File = File(dir, name)
 
     suspend fun import(uri: Uri): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            val resolver = context.contentResolver
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            var sample = 1
-            while (max(bounds.outWidth, bounds.outHeight) / sample > 2560 * 2) sample *= 2
+        val photosDir = dir
+        val suffix = UUID.randomUUID().toString().replace("-", "").take(8)
+        val name = "r_${System.currentTimeMillis()}_$suffix.jpg"
+        val target = File(photosDir, name)
+        val temp = File(photosDir, ".tmp_${System.nanoTime()}_$suffix")
 
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-                ?: return@runCatching null
+        try {
+            val resolver = context.contentResolver
+            val copiedBytes = copyWithCap(resolver, uri, temp, MotionPhotoParser.MAX_MOTION_PHOTO_BYTES)
+
+            // 1. 若在同步上限内且包含合法实况视频流，直接原样落盘
+            if (copiedBytes != null && MotionPhotoParser.parse(temp) != null) {
+                if (temp.renameTo(target)) return@withContext name
+                temp.copyTo(target, overwrite = true)
+                return@withContext name
+            }
+
+            // 2. 普通照片或超大文件：解码缩放到长边 2560px（自动转正 EXIF 方向），JPEG 90% 压缩
+            val decoded = if (copiedBytes != null && temp.isFile) {
+                decodeForSave(temp)
+            } else {
+                decodeForSave(resolver, uri)
+            } ?: return@withContext null
 
             val longSide = max(decoded.width, decoded.height)
             val scaled = if (longSide > 2560) {
                 val ratio = 2560f / longSide
-                Bitmap.createScaledBitmap(decoded, (decoded.width * ratio).roundToInt(), (decoded.height * ratio).roundToInt(), true)
+                Bitmap.createScaledBitmap(
+                    decoded,
+                    (decoded.width * ratio).roundToInt().coerceAtLeast(1),
+                    (decoded.height * ratio).roundToInt().coerceAtLeast(1),
+                    true,
+                )
             } else {
                 decoded
             }
 
-            val suffix = UUID.randomUUID().toString().replace("-", "").take(8)
-            val name = "r_${System.currentTimeMillis()}_$suffix.jpg"
-            FileOutputStream(File(dir, name)).use { out ->
+            FileOutputStream(target).use { out ->
                 scaled.compress(Bitmap.CompressFormat.JPEG, 90, out)
             }
             if (scaled !== decoded) decoded.recycle()
             scaled.recycle()
             name
+        } catch (_: Throwable) {
+            target.delete()
+            null
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /** 拷贝原字节流至暂存文件；若超过 maxBytes 则中止并返回 null */
+    private fun copyWithCap(
+        resolver: android.content.ContentResolver,
+        uri: Uri,
+        dest: File,
+        maxBytes: Long,
+    ): Long? = runCatching {
+        resolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(dest).use { out ->
+                val buf = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > maxBytes) return@runCatching null
+                    out.write(buf, 0, n)
+                }
+                total
+            }
+        }
+    }.getOrNull()
+
+    private fun decodeForSave(file: File): Bitmap? {
+        val viaDecoder = runCatching {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val longSide = max(info.size.width, info.size.height)
+                if (longSide > 2560) {
+                    val ratio = 2560f / longSide
+                    decoder.setTargetSize(
+                        (info.size.width * ratio).roundToInt().coerceAtLeast(1),
+                        (info.size.height * ratio).roundToInt().coerceAtLeast(1),
+                    )
+                }
+            }
         }.getOrNull()
+        if (viaDecoder != null) return viaDecoder
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / sample > 2560 * 2) sample *= 2
+        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+
+    private fun decodeForSave(resolver: android.content.ContentResolver, uri: Uri): Bitmap? {
+        val viaDecoder = runCatching {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val longSide = max(info.size.width, info.size.height)
+                if (longSide > 2560) {
+                    val ratio = 2560f / longSide
+                    decoder.setTargetSize(
+                        (info.size.width * ratio).roundToInt().coerceAtLeast(1),
+                        (info.size.height * ratio).roundToInt().coerceAtLeast(1),
+                    )
+                }
+            }
+        }.getOrNull()
+        if (viaDecoder != null) return viaDecoder
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / sample > 2560 * 2) sample *= 2
+        return resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        }
     }
 }

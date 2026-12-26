@@ -1,7 +1,6 @@
 package com.xiaofu.daily.ui.editor
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,7 +54,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -76,7 +74,10 @@ import com.xiaofu.daily.ui.components.CustomTagDialog
 import com.xiaofu.daily.ui.components.DateOnlyPickerDialog
 import com.xiaofu.daily.ui.components.DateTimePickerDialog
 import com.xiaofu.daily.ui.components.LocalPhotoViewerHost
+import com.xiaofu.daily.ui.components.MotionPhotoBadge
+import com.xiaofu.daily.ui.components.MotionPhotoCache
 import com.xiaofu.daily.ui.components.ViewerPhoto
+import com.xiaofu.daily.ui.components.decodePhotoBitmap
 import com.xiaofu.daily.ui.components.FormLabel
 import com.xiaofu.daily.ui.components.NoteFieldBox
 import com.xiaofu.daily.ui.components.PickerRow
@@ -892,17 +893,20 @@ private fun PhotoTile(
     val context = LocalContext.current
     val bitmap by produceState<ImageBitmap?>(initialValue = null, file?.path, uri) {
         value = withContext(Dispatchers.IO) {
-            runCatching {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                val bmp = when {
-                    file != null -> BitmapFactory.decodeFile(file.path, opts)
-                    uri != null -> context.contentResolver.openInputStream(uri)?.use {
-                        BitmapFactory.decodeStream(it, null, opts)
-                    }
-                    else -> null
-                }
-                bmp?.asImageBitmap()
-            }.getOrNull()
+            when {
+                file != null -> decodePhotoBitmap(file, maxSide = 320)
+                uri != null -> decodePhotoBitmap(context, uri, maxSide = 320)
+                else -> null
+            }
+        }
+    }
+    val isMotion by produceState(initialValue = false, file?.path, uri) {
+        value = withContext(Dispatchers.IO) {
+            when {
+                file != null -> MotionPhotoCache.isMotionPhoto(file)
+                uri != null -> MotionPhotoCache.isMotionPhoto(context, uri)
+                else -> false
+            }
         }
     }
     Box(
@@ -921,6 +925,12 @@ private fun PhotoTile(
                 contentDescription = null,
                 modifier = Modifier.align(Alignment.Center).size(22.dp),
                 tint = cs.onSurfaceVariant.copy(alpha = 0.65f),
+            )
+        }
+        if (isMotion) {
+            MotionPhotoBadge(
+                compact = true,
+                modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
             )
         }
         Box(

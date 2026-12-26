@@ -238,12 +238,14 @@ class SyncMergeEngineTest {
 
         a.putLocalSetting(SyncSettingPayload(SettingsKeys.NOTIFY_HOUR, "22", 1000L, "A"))
         a.putLocalSetting(SyncSettingPayload(SettingsKeys.TYPE_ORDER, "WATER,FOOD", 1000L, "A"))
+        a.putLocalSetting(SyncSettingPayload(SettingsKeys.QUICK_ACTION_ORDER, "WEIGHT,WATER", 1000L, "A"))
         a.putLocalSetting(SyncSettingPayload(SettingsKeys.LAST_WATER_ML, "200", 1000L, "A"))
+        a.putLocalSetting(SyncSettingPayload(SettingsKeys.MOMENT_TAGS, "[\"卖萌\",\"晒太阳\"]", 1000L, "A"))
         a.putLocalSetting(SyncSettingPayload(SettingsKeys.snackGramsKey("冻干"), "12", 1000L, "A"))
 
         val delta = a.buildDelta(0L)
-        assertEquals(1, delta.settings.size)
-        assertEquals(SettingsKeys.snackGramsKey("冻干"), delta.settings.first().key)
+        assertEquals(2, delta.settings.size)
+        assertEquals(setOf(SettingsKeys.MOMENT_TAGS, SettingsKeys.snackGramsKey("冻干")), delta.settings.map { it.key }.toSet())
 
         // 即使伪造报文塞入非白名单键，接收端也必须忽略
         val spoofed = SyncDeltaPayload(

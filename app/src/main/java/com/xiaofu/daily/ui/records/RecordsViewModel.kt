@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -51,6 +52,15 @@ class RecordsViewModel(private val repo: RecordRepository) : ViewModel() {
 
     val dueCards: StateFlow<List<DueCard>> = repo.observeDueCards()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** 当前记录列表中碎碎念的照片文件名映射 */
+    val momentPhotos: StateFlow<Map<Long, List<String>>> = records
+        .map { list -> list.filter { it.type == RecordType.MOMENT }.map { it.id } }
+        .distinctUntilChanged()
+        .flatMapLatest { ids -> repo.observePhotosByRecordIds(ids) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun photoFile(name: String) = repo.photoFile(name)
 
     val hasMore: StateFlow<Boolean> = combine(records, _query) { list, query ->
         list.size >= query.limit

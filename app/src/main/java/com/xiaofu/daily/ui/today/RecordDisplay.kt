@@ -9,6 +9,7 @@ import com.xiaofu.daily.data.local.model.MealKind
 import com.xiaofu.daily.data.local.model.RecordType
 import com.xiaofu.daily.data.local.model.Severity
 import com.xiaofu.daily.data.local.model.brushCooperationLabel
+import com.xiaofu.daily.data.local.model.decodeMomentTags
 import com.xiaofu.daily.ui.format.Fmt
 import com.xiaofu.daily.ui.theme.SnackStyle
 import com.xiaofu.daily.ui.theme.recordStyle
@@ -107,6 +108,15 @@ fun recordDisplay(record: RecordEntity): RecordDisplay {
                 record.vetDiagnosis?.takeIf { record.vetHospital != null },
                 record.vetCostYuan?.let { "¥$it" },
             ).joinToString(" · ").ifBlank { record.note },
+        )
+
+        RecordType.MOMENT -> RecordDisplay(
+            iconRes = style.iconRes,
+            fg = style.fg,
+            bg = style.bg,
+            title = "碎碎念",
+            value = decodeMomentTags(record.momentTags).joinToString(" · "),
+            subtitle = record.note?.takeIf { it.isNotBlank() },
         )
     }
 }

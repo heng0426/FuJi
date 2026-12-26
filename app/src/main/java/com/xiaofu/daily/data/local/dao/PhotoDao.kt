@@ -25,6 +25,10 @@ interface PhotoDao {
     @Query("SELECT * FROM record_photos WHERE record_id IN (:recordIds) ORDER BY record_id ASC, sort_order ASC")
     suspend fun getByRecordIds(recordIds: List<Long>): List<RecordPhotoEntity>
 
+    /** 批量订阅多条记录的照片（供时间线碎碎念缩略图条实时刷新） */
+    @Query("SELECT * FROM record_photos WHERE record_id IN (:recordIds) ORDER BY record_id ASC, sort_order ASC")
+    fun observeByRecordIds(recordIds: List<Long>): Flow<List<RecordPhotoEntity>>
+
     /** 仅未删除记录引用的照片文件名（供备份与同步缺口检测） */
     @Query(
         "SELECT DISTINCT p.file_name FROM record_photos p " +

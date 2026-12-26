@@ -13,6 +13,8 @@ import com.xiaofu.daily.data.local.entity.AnomalyTagEntity
 import com.xiaofu.daily.data.local.entity.RecordEntity
 import com.xiaofu.daily.data.local.model.DewormKind
 import com.xiaofu.daily.data.local.model.MealKind
+import com.xiaofu.daily.data.local.model.QuickAction
+import com.xiaofu.daily.data.local.model.RecordType
 import com.xiaofu.daily.data.local.model.Severity
 import android.net.Uri
 import java.time.LocalDate
@@ -21,9 +23,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TodayViewModel(private val repo: RecordRepository) : ViewModel() {
@@ -55,6 +59,21 @@ class TodayViewModel(private val repo: RecordRepository) : ViewModel() {
 
     val tags: StateFlow<List<AnomalyTagEntity>> = repo.observeTags()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** 首页快捷与「更多」页 9 项顺序（前 3 项固定显示在首页） */
+    val quickActions: StateFlow<List<QuickAction>> = repo.observeQuickActionOrder()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), QuickAction.entries.toList())
+
+    /** 当前时间线中所有碎碎念的照片文件名映射（批量观察，防滚动逐行查询） */
+    val momentPhotos: StateFlow<Map<Long, List<String>>> = records
+        .map { list -> list.filter { it.type == RecordType.MOMENT }.map { it.id } }
+        .distinctUntilChanged()
+        .flatMapLatest { ids -> repo.observePhotosByRecordIds(ids) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun saveQuickActionOrder(order: List<QuickAction>) {
+        viewModelScope.launch { repo.saveQuickActionOrder(order) }
+    }
 
     fun loadMore() {
         if (hasMore.value) limit.value += pageSize
@@ -93,6 +112,14 @@ class TodayViewModel(private val repo: RecordRepository) : ViewModel() {
 
     suspend fun removeVaccineTag(name: String) =
         repo.removeNameTag(com.xiaofu.daily.data.SettingsKeys.VACCINE_NAME_TAGS, name)
+
+    suspend fun momentTags(): List<String> = repo.nameTags(com.xiaofu.daily.data.SettingsKeys.MOMENT_TAGS)
+
+    suspend fun addMomentTag(name: String) =
+        repo.addNameTag(com.xiaofu.daily.data.SettingsKeys.MOMENT_TAGS, name)
+
+    suspend fun removeMomentTag(name: String) =
+        repo.removeNameTag(com.xiaofu.daily.data.SettingsKeys.MOMENT_TAGS, name)
 
     suspend fun delete(record: RecordEntity): RecordSnapshot? = repo.deleteWithSnapshot(record.id)
 
@@ -250,6 +277,22 @@ class TodayViewModel(private val repo: RecordRepository) : ViewModel() {
         diagnosis = diagnosis,
         costYuan = costYuan,
         note = note,
+        occurredAt = at ?: existing?.occurredAt ?: System.currentTimeMillis(),
+        newPhotoUris = photos,
+        existing = existing,
+        keepPhotoNames = keepPhotoNames,
+    )
+
+    suspend fun saveMoment(
+        note: String?,
+        tags: List<String>,
+        photos: List<Uri>,
+        existing: RecordEntity?,
+        keepPhotoNames: List<String>,
+        at: Long? = null,
+    ) = repo.saveMoment(
+        note = note,
+        tags = tags,
         occurredAt = at ?: existing?.occurredAt ?: System.currentTimeMillis(),
         newPhotoUris = photos,
         existing = existing,

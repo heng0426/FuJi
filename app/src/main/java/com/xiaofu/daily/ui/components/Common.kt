@@ -514,12 +514,13 @@ fun NoteFieldBox(
     onValueChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
+    height: Dp = 78.dp,
 ) {
     val cs = MaterialTheme.colorScheme
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(78.dp)
+            .height(height)
             .clip(RoundedCornerShape(14.dp))
             .background(cs.surface)
             .border(1.dp, cs.outline, RoundedCornerShape(14.dp))

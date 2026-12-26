@@ -33,7 +33,7 @@ import com.xiaofu.daily.sync.SyncSettingsPolicy
         SyncPeerEntity::class,
         SyncStateEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -115,7 +115,7 @@ abstract class XiaoFuDatabase : RoomDatabase() {
         fun build(context: Context): XiaoFuDatabase =
             Room.databaseBuilder(context.applicationContext, XiaoFuDatabase::class.java, DB_NAME)
                 .addCallback(seedCallback)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
 
         /** v2：新增就医记录字段（全部可空，不影响既有记录） */
@@ -288,6 +288,13 @@ abstract class XiaoFuDatabase : RoomDatabase() {
                     "INSERT OR REPLACE INTO sync_state (id, local_seq) VALUES (1, ?)",
                     arrayOf<Any?>(seq),
                 )
+            }
+        }
+
+        /** v5：碎碎念新增标签快照列（可空，不影响既有记录） */
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE records ADD COLUMN moment_tags TEXT")
             }
         }
     }

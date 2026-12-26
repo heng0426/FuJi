@@ -11,7 +11,7 @@ import com.xiaofu.daily.data.local.model.Severity
 import java.util.UUID
 
 /**
- * 核心记录表（单表多态）：八类记录共用，类型专属列可空。
+ * 核心记录表（单表多态）：九类记录共用，类型专属列可空。
  * 哪类记录必填哪些列由仓储层校验，DB 不做类型级约束。
  */
 @Entity(
@@ -129,4 +129,9 @@ data class RecordEntity(
     /** 口腔状态说明（牙结石、牙龈红肿等） */
     @ColumnInfo(name = "brush_mouth_status")
     val brushMouthStatus: String? = null,
+
+    // ---- 碎碎念 ----
+    /** 心情/场景标签快照（JSON 字符串数组）；删除标签库条目不影响历史记录 */
+    @ColumnInfo(name = "moment_tags")
+    val momentTags: String? = null,
 )

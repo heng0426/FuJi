@@ -48,7 +48,7 @@ class BackupFormatException(message: String) : Exception(message)
  * JSON 导出/恢复（v1.1 P1）。
  *
  * 备份包为 ZIP：`backup.json` + `photos/<file_name>`。
- * JSON 字段名与数据库列名一致（snake_case），schema_version 当前为 3（兼容导入 1–3）。
+ * JSON 字段名与数据库列名一致（snake_case），schema_version 当前为 4（兼容导入 1–4）。
  *
  * 导入为替换式恢复：records/record_photos 全部清空后按原 id 写回（保留 sync_id 与墓碑）；
  * 导入 v1/v2 旧备份时用确定性内容指纹生成 sync_id，避免与局域网同步记录重复。
@@ -431,6 +431,7 @@ class BackupManager(
             brushCooperation = o.optIntOrNull("brush_cooperation"),
             brushToothpaste = o.optStringOrNull("brush_toothpaste"),
             brushMouthStatus = o.optStringOrNull("brush_mouth_status"),
+            momentTags = o.optStringOrNull("moment_tags"),
             syncId = o.optStringOrNull("sync_id").orEmpty(),
             deletedAt = o.optLongOrNull("deleted_at"),
             sourceDeviceId = o.optStringOrNull("source_device_id"),
@@ -533,6 +534,7 @@ class BackupManager(
         putOpt("brush_cooperation", brushCooperation)
         putOpt("brush_toothpaste", brushToothpaste)
         putOpt("brush_mouth_status", brushMouthStatus)
+        putOpt("moment_tags", momentTags)
         put("sync_id", syncId)
         putOpt("deleted_at", deletedAt)
         putOpt("source_device_id", sourceDeviceId)
@@ -634,7 +636,7 @@ class BackupManager(
         if (has(key) && !isNull(key)) getDouble(key) else null
 
     companion object {
-        const val SCHEMA_VERSION = 3
+        const val SCHEMA_VERSION = 4
         const val ENTRY_JSON = "backup.json"
         const val DIR_PHOTOS = "photos"
         private const val STAGING_DIR = "import_staging"

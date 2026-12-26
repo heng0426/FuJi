@@ -67,6 +67,7 @@ data class SyncRecordPayload(
     val brushCooperation: Int? = null,
     val brushToothpaste: String? = null,
     val brushMouthStatus: String? = null,
+    val momentTags: String? = null,
     val photos: List<SyncPhotoRef> = emptyList(),
 ) {
     fun toMap(): Map<String, Any?> = linkedMapOf(
@@ -101,6 +102,7 @@ data class SyncRecordPayload(
         "brush_cooperation" to brushCooperation,
         "brush_toothpaste" to brushToothpaste,
         "brush_mouth_status" to brushMouthStatus,
+        "moment_tags" to momentTags,
         "photos" to photos.map { it.toMap() },
     )
 
@@ -153,6 +155,7 @@ data class SyncRecordPayload(
                 brushCooperation = m.jIntOrNull("brush_cooperation"),
                 brushToothpaste = m.jStrOrNull("brush_toothpaste"),
                 brushMouthStatus = m.jStrOrNull("brush_mouth_status"),
+                momentTags = m.jStrOrNull("moment_tags"),
                 photos = m.jList("photos").map { SyncPhotoRef.fromMap(it as Map<String, Any?>) },
             )
         }

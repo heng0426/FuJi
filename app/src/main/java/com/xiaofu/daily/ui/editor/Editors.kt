@@ -70,6 +70,7 @@ import com.xiaofu.daily.data.local.model.BrushCooperationLabels
 import com.xiaofu.daily.data.local.model.DewormKind
 import com.xiaofu.daily.data.local.model.RecordType
 import com.xiaofu.daily.data.local.model.Severity
+import com.xiaofu.daily.data.local.model.decodeMomentTags
 import com.xiaofu.daily.ui.components.BigNumberField
 import com.xiaofu.daily.ui.components.CustomTagDialog
 import com.xiaofu.daily.ui.components.DateOnlyPickerDialog
@@ -1104,6 +1105,197 @@ fun BrushEditor(
             initialMillis = occurredAt,
             onDismiss = { showPicker = false },
             onPick = { millis -> occurredAt = millis },
+        )
+    }
+}
+
+// ===================== 碎碎念 =====================
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MomentEditor(
+    vm: TodayViewModel,
+    record: RecordEntity?,
+    initialOccurredAt: Long? = null,
+    onBack: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var note by remember { mutableStateOf(record?.note ?: "") }
+    var selectedTags by remember { mutableStateOf(decodeMomentTags(record?.momentTags)) }
+    var availableTags by remember { mutableStateOf<List<String>>(emptyList()) }
+    var occurredAt by remember { mutableStateOf(record?.occurredAt ?: initialOccurredAt ?: nowMillis()) }
+    var showPicker by remember { mutableStateOf(false) }
+    var showCustomTag by remember { mutableStateOf(false) }
+    var customTagName by remember { mutableStateOf("") }
+    var pendingDeleteTag by remember { mutableStateOf<String?>(null) }
+
+    var existingPhotos by remember { mutableStateOf<List<String>>(emptyList()) }
+    var newUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    LaunchedEffect(Unit) { availableTags = vm.momentTags() }
+    LaunchedEffect(record?.id) {
+        existingPhotos = record?.let { vm.photoNames(it.id) } ?: emptyList()
+    }
+
+    val viewerHost = LocalPhotoViewerHost.current
+    val context = LocalContext.current
+    val openPhotoPreview: (Int) -> Unit = { index ->
+        scope.launch {
+            val files = buildList {
+                existingPhotos.forEach { name -> vm.photoFile(name)?.let { add(it) } }
+                newUris.forEach { uri -> previewFileOf(context, uri)?.let { add(it) } }
+            }
+            if (files.isNotEmpty()) {
+                viewerHost?.show(files.map { ViewerPhoto(it) }, index.coerceIn(0, files.lastIndex))
+            }
+        }
+    }
+
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(),
+    ) { picked ->
+        newUris = newUris + picked
+    }
+
+    val canSave = note.isNotBlank() || existingPhotos.isNotEmpty() || newUris.isNotEmpty()
+
+    EditorScaffold(
+        title = if (record == null) "写碎碎念" else "编辑碎碎念",
+        onBack = onBack,
+        primaryText = if (record == null) "保存记录" else "保存修改",
+        primaryEnabled = canSave,
+        onSave = {
+            if (!canSave) return@EditorScaffold
+            scope.launch {
+                vm.saveMoment(
+                    note = note.trim().ifBlank { null },
+                    tags = selectedTags,
+                    photos = newUris,
+                    existing = record,
+                    keepPhotoNames = existingPhotos,
+                    at = occurredAt,
+                )
+                onBack()
+            }
+        },
+    ) {
+        val optional = MaterialTheme.colorScheme.onSurfaceVariant
+        FormLabel("想法", badge = "与照片至少填一项", badgeColor = optional)
+        NoteFieldBox(
+            value = note,
+            onValueChange = { note = it },
+            placeholder = "记下此刻小福的日常或想法…",
+            height = 132.dp,
+        )
+
+        FormLabel("照片", badge = "选填", badgeColor = optional)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            existingPhotos.forEachIndexed { index, fileName ->
+                PhotoTile(
+                    file = vm.photoFile(fileName),
+                    onRemove = { existingPhotos = existingPhotos - fileName },
+                    onClick = { openPhotoPreview(index) },
+                )
+            }
+            newUris.forEachIndexed { index, uri ->
+                PhotoTile(
+                    uri = uri,
+                    onRemove = { newUris = newUris - uri },
+                    onClick = { openPhotoPreview(existingPhotos.size + index) },
+                )
+            }
+            AddPhotoTile {
+                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+        }
+
+        FormLabel("心情 / 场景", badge = "选填 · 可多选", badgeColor = optional)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // 历史记录里的标签若已从标签库删除，仍展示为已选中以便编辑与取消
+            val shownTags = availableTags + selectedTags.filterNot { it in availableTags }
+            shownTags.forEach { tag ->
+                val isInLibrary = tag in availableTags
+                val isSelected = tag in selectedTags
+                PillChip(
+                    text = tag,
+                    selected = isSelected,
+                    onClick = {
+                        selectedTags = if (isSelected) selectedTags - tag else selectedTags + tag
+                    },
+                    onLongClick = if (isInLibrary) ({ pendingDeleteTag = tag }) else null,
+                )
+            }
+            PillChip(
+                text = "自定义",
+                selected = false,
+                onClick = { showCustomTag = true },
+                leadingIconRes = R.drawable.ic_ms_add,
+            )
+        }
+
+        PickerRow("时间", Fmt.detailTime(occurredAt)) { showPicker = true }
+    }
+
+    if (showPicker) {
+        DateTimePickerDialog(
+            initialMillis = occurredAt,
+            onDismiss = { showPicker = false },
+            onPick = { millis -> occurredAt = millis },
+        )
+    }
+
+    if (showCustomTag) {
+        CustomTagDialog(
+            value = customTagName,
+            onValueChange = { customTagName = it.take(12) },
+            onDismiss = {
+                showCustomTag = false
+                customTagName = ""
+            },
+            onConfirm = {
+                val name = customTagName.trim()
+                if (name.isNotEmpty()) {
+                    scope.launch {
+                        vm.addMomentTag(name)
+                        availableTags = vm.momentTags()
+                        if (name !in selectedTags) selectedTags = selectedTags + name
+                        showCustomTag = false
+                        customTagName = ""
+                    }
+                }
+            },
+            title = "自定义标签",
+            placeholder = "例如：晒太阳",
+        )
+    }
+
+    pendingDeleteTag?.let { tag ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteTag = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text("删除标签", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
+            text = { Text("删除标签「$tag」？已记录的历史不受影响。", style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDeleteTag = null
+                    scope.launch {
+                        vm.removeMomentTag(tag)
+                        availableTags = vm.momentTags()
+                        selectedTags = selectedTags - tag
+                    }
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteTag = null }) { Text("取消") }
+            },
         )
     }
 }

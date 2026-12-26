@@ -136,7 +136,7 @@ val LocalPhotoViewerHost = staticCompositionLocalOf<PhotoViewerHost?> { null }
 /**
  * 全屏图片预览覆盖层：
  * - 铺满整屏（含状态栏区域），状态栏保持显示、图标临时切浅色，关闭后恢复
- * - 实况照片自动播放一遍，支持点按/长按重播，默认有声并带声音开关；放大或切页自动停播回高清静态帧
+ * - 实况照片自动播放一遍，支持点按/长按重播，默认有声并带声音开关；播放中支持双指缩放、双击放大与拖动，并按当前缩放状态重播；仅切页或退后台停播
  * - 左右滑动切换；1× 时不抢手势，放大后由图片拖动并禁用 Pager
  * - 双指 1×–5× 缩放、双击 2.5× / 还原；顶部控制栏与序号，底部记录提示
  */
@@ -381,9 +381,9 @@ private fun ZoomablePhoto(
         onDispose { onPlayingChanged(false) }
     }
 
-    // 切入当前页且检测到实况数据时，自动播放一遍；滑离或放大立即停播
-    LaunchedEffect(isCurrentPage, motionInfo, zoomed) {
-        if (isCurrentPage && motionInfo != null && !zoomed) {
+    // 切入当前页且检测到实况数据时，自动播放一遍；仅滑离该页时停播（不因缩放打断）
+    LaunchedEffect(isCurrentPage, motionInfo) {
+        if (isCurrentPage && motionInfo != null) {
             playSession++
             playing = true
         } else {
@@ -391,13 +391,11 @@ private fun ZoomablePhoto(
         }
     }
 
-    // 响应顶栏实况胶囊重播指令
+    // 响应顶栏实况胶囊重播指令：保持当前缩放与平移状态原地重播
     LaunchedEffect(replayTrigger) {
         if (isCurrentPage && replayTrigger != lastHandledReplay) {
             lastHandledReplay = replayTrigger
             if (motionInfo != null) {
-                scale = 1f
-                offset = Offset.Zero
                 playSession++
                 playing = true
             }
@@ -431,13 +429,13 @@ private fun ZoomablePhoto(
             .pointerInput(file.path, motionInfo) {
                 detectTapGestures(
                     onTap = {
-                        if (motionInfo != null && scale <= 1.01f) {
+                        if (motionInfo != null) {
                             playSession++
                             playing = true
                         }
                     },
                     onLongPress = {
-                        if (motionInfo != null && scale <= 1.01f) {
+                        if (motionInfo != null) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             playSession++
                             playing = true
@@ -450,7 +448,6 @@ private fun ZoomablePhoto(
                         } else {
                             val target = 2.5f
                             val center = Offset(boxSize.width / 2f, boxSize.height / 2f)
-                            playing = false
                             scale = target
                             offset = clamp((position - center) * (1f - target), target)
                         }
@@ -474,7 +471,6 @@ private fun ZoomablePhoto(
                             val center = Offset(boxSize.width / 2f, boxSize.height / 2f)
                             val focus = if (centroid != Offset.Unspecified) centroid - center else Offset.Zero
                             val newOffset = (offset + pan) + focus * (1f - next / old)
-                            if (next > 1.01f) playing = false
                             scale = next
                             offset = clamp(newOffset, next)
                             event.changes.forEach { change ->
@@ -487,53 +483,59 @@ private fun ZoomablePhoto(
         contentAlignment = Alignment.Center,
     ) {
         val loaded = bitmap
-        when {
-            loaded != null -> Image(
-                loaded,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer(
-                        scaleX = scale,
-                        scaleY = scale,
-                        translationX = offset.x,
-                        translationY = offset.y,
-                    ),
-            )
-
-            failed -> Text(
-                "图片无法加载",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.8f),
-            )
-
-            else -> CircularProgressIndicator(color = Color.White)
-        }
-
         val meta = motionInfo
-        if (playing && meta != null && isCurrentPage && !zoomed && boxSize.width > 0 && boxSize.height > 0) {
-            val aspect = videoAspect
-                ?: loaded?.takeIf { it.height > 0 }?.let { it.width.toFloat() / it.height.toFloat() }
-                ?: (boxSize.width.toFloat() / boxSize.height.toFloat())
-            val containerAspect = boxSize.width.toFloat() / boxSize.height.toFloat()
-            val (fitW, fitH) = if (aspect > containerAspect) {
-                boxSize.width to (boxSize.width / aspect).roundToInt().coerceAtLeast(1)
-            } else {
-                (boxSize.height * aspect).roundToInt().coerceAtLeast(1) to boxSize.height
-            }
-            val density = LocalDensity.current
-            key(file.path, playSession) {
-                MotionVideoPlayer(
-                    file = file,
-                    meta = meta,
-                    muted = muted,
-                    modifier = Modifier.size(
-                        width = with(density) { fitW.toDp() },
-                        height = with(density) { fitH.toDp() },
-                    ),
-                    onFinished = { playing = false },
+        // 静态底图与实况视频层共享同一 graphicsLayer 变换矩阵，确保缩放、拖动与放大状态重播严丝合缝
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(
+                    scaleX = scale,
+                    scaleY = scale,
+                    translationX = offset.x,
+                    translationY = offset.y,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                loaded != null -> Image(
+                    loaded,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
                 )
+
+                failed -> Text(
+                    "图片无法加载",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.8f),
+                )
+
+                else -> CircularProgressIndicator(color = Color.White)
+            }
+
+            if (playing && meta != null && isCurrentPage && boxSize.width > 0 && boxSize.height > 0) {
+                val aspect = videoAspect
+                    ?: loaded?.takeIf { it.height > 0 }?.let { it.width.toFloat() / it.height.toFloat() }
+                    ?: (boxSize.width.toFloat() / boxSize.height.toFloat())
+                val containerAspect = boxSize.width.toFloat() / boxSize.height.toFloat()
+                val (fitW, fitH) = if (aspect > containerAspect) {
+                    boxSize.width to (boxSize.width / aspect).roundToInt().coerceAtLeast(1)
+                } else {
+                    (boxSize.height * aspect).roundToInt().coerceAtLeast(1) to boxSize.height
+                }
+                val density = LocalDensity.current
+                key(file.path, playSession) {
+                    MotionVideoPlayer(
+                        file = file,
+                        meta = meta,
+                        muted = muted,
+                        modifier = Modifier.size(
+                            width = with(density) { fitW.toDp() },
+                            height = with(density) { fitH.toDp() },
+                        ),
+                        onFinished = { playing = false },
+                    )
+                }
             }
         }
     }
@@ -679,6 +681,8 @@ private fun MotionVideoPlayer(
         factory = { ctx ->
             TextureView(ctx).apply {
                 isOpaque = false
+                isClickable = false
+                isFocusable = false
                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                     override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
                         if (disposed) return

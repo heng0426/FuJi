@@ -104,6 +104,14 @@ interface RecordDao {
     @Query("SELECT * FROM records WHERE deleted_at IS NULL AND type = :type ORDER BY occurred_at DESC")
     suspend fun getByType(type: RecordType): List<RecordEntity>
 
+    /** 照片墙一次性读取：所有带照片且未删除的记录（按发生时间倒序） */
+    @Query(
+        "SELECT DISTINCT r.* FROM records r " +
+            "INNER JOIN record_photos p ON p.record_id = r.id " +
+            "WHERE r.deleted_at IS NULL ORDER BY r.occurred_at DESC",
+    )
+    suspend fun getActiveWithPhotos(): List<RecordEntity>
+
     // ---- 首页概览聚合 ----
 
     /** 今日喝水合计（无记录返回 0） */

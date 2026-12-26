@@ -67,6 +67,7 @@ import com.xiaofu.daily.data.local.entity.RecordEntity
 import com.xiaofu.daily.data.local.model.MealKind
 import com.xiaofu.daily.data.local.model.RecordType
 import com.xiaofu.daily.data.local.model.brushCooperationLabel
+import com.xiaofu.daily.data.local.model.decodeMomentTags
 import com.xiaofu.daily.ui.components.BigNumberField
 import com.xiaofu.daily.ui.components.CustomTagDialog
 import com.xiaofu.daily.ui.components.DateTimePickerDialog
@@ -81,13 +82,9 @@ import com.xiaofu.daily.ui.components.SecondaryButton
 import com.xiaofu.daily.ui.components.SegmentedRow
 import com.xiaofu.daily.ui.components.SheetHandle
 import com.xiaofu.daily.ui.components.StepperRow
-import com.xiaofu.daily.ui.components.roundedRowClickable
 import com.xiaofu.daily.ui.components.TextFieldBox
 import com.xiaofu.daily.ui.components.TypeIcon
-import com.xiaofu.daily.ui.editor.EditorTarget
 import com.xiaofu.daily.ui.format.Fmt
-import com.xiaofu.daily.ui.theme.SnackStyle
-import com.xiaofu.daily.ui.theme.recordStyle
 import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -734,80 +731,6 @@ private fun AddPresetDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoreSheet(
-    onDismiss: () -> Unit,
-    onPick: (EditorTarget) -> Unit,
-    onOpenFeed: () -> Unit = {},
-) {
-    val cs = MaterialTheme.colorScheme
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = cs.surface,
-        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-    ) {
-        Column(
-            Modifier
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp),
-        ) {
-            SheetHandle()
-            Text("记点什么", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
-            Spacer(Modifier.height(8.dp))
-            MoreRow(R.drawable.ic_ms_restaurant, "喂食", "主粮份数，默认带上上次填写", RecordType.FOOD) {
-                onOpenFeed()
-            }
-            MoreRow(R.drawable.ic_ms_monitor_weight, "体重", "按需记录，查看趋势", RecordType.WEIGHT) {
-                onPick(EditorTarget.Weight())
-            }
-            MoreRow(R.drawable.ic_ms_pest_control, "驱虫", "内驱 / 外驱，自动推算下次到期", RecordType.DEWORM) {
-                onPick(EditorTarget.Deworm())
-            }
-            MoreRow(R.drawable.ic_ms_vaccines, "疫苗", "接种记录与下次接种提醒", RecordType.VACCINE) {
-                onPick(EditorTarget.Vaccine())
-            }
-            MoreRow(R.drawable.ic_ms_local_hospital, "就诊", "医院、诊断与费用", RecordType.VET) {
-                onPick(EditorTarget.Vet())
-            }
-            MoreRow(R.drawable.ic_ms_warning, "异常", "呕吐、腹泻等异常情况", RecordType.ANOMALY, last = true) {
-                onPick(EditorTarget.Anomaly())
-            }
-        }
-    }
-}
-
-@Composable
-private fun MoreRow(iconRes: Int, title: String, subtitle: String, type: RecordType, last: Boolean = false, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val style = recordStyle(type)
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 2.dp)
-                .roundedRowClickable(onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TypeIcon(style.iconRes, style.fg, style.bg, size = 36.dp, iconSize = 18.dp, radius = 12.dp)
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = cs.onSurface)
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 1.dp))
-            }
-            Icon(painterResource(R.drawable.ic_ms_chevron_right), null, Modifier.size(17.dp), tint = cs.onSurfaceVariant.copy(alpha = 0.75f))
-        }
-        if (!last) {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(cs.outline))
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
 fun DetailSheet(
     record: RecordEntity,
     onDismiss: () -> Unit,
@@ -838,7 +761,7 @@ fun DetailSheet(
     val openViewer: (Int) -> Unit = { index ->
         viewerHost?.let { host ->
             host.show(
-                photos = photos.map { ViewerPhoto(it, photoHint(record)) },
+                photos = photos.map { ViewerPhoto(it, recordPhotoHint(record)) },
                 initialIndex = index,
                 onClosed = { onReopen(record) },
             )
@@ -865,13 +788,22 @@ fun DetailSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TypeIcon(display.iconRes, display.fg, display.bg, size = 40.dp, iconSize = 20.dp, radius = 13.dp)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(display.title, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                    Text(
-                        display.value.ifBlank { "—" },
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = cs.onSurface,
-                    )
+                    if (record.type == RecordType.MOMENT && display.value.isBlank()) {
+                        Text(
+                            display.title,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                    } else {
+                        Text(display.title, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        Text(
+                            display.value.ifBlank { "—" },
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurface,
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -908,6 +840,17 @@ fun DetailSheet(
                     RecordPhotoStrip(photos, openViewer)
                 }
 
+                RecordType.MOMENT -> {
+                    val momentTags = decodeMomentTags(record.momentTags)
+                    if (momentTags.isNotEmpty()) {
+                        DetailRow("标签", momentTags.joinToString(" · "))
+                    }
+                    record.note?.takeIf { it.isNotBlank() }?.let { DetailRow("想法", it, multiline = true) }
+                    if (photos.isNotEmpty()) {
+                        RecordPhotoStrip(photos, openViewer)
+                    }
+                }
+
                 else -> {
                     record.note?.takeIf { it.isNotBlank() }?.let { DetailRow("备注", it, multiline = true) }
                     if (record.type == RecordType.DEWORM || record.type == RecordType.VACCINE) {
@@ -929,8 +872,8 @@ fun DetailSheet(
     }
 }
 
-/** 预览底部的提示：异常=分类·程度·时间，就医=医院/诊断·医生·时间 */
-private fun photoHint(record: RecordEntity): String = when (record.type) {
+/** 预览底部的提示：按记录类型拼接关键信息与时间，供详情、时间线缩略图、照片墙共用 */
+internal fun recordPhotoHint(record: RecordEntity): String = when (record.type) {
     RecordType.ANOMALY -> listOfNotNull(
         record.anomalyCategory,
         record.severity?.label(),
@@ -940,6 +883,23 @@ private fun photoHint(record: RecordEntity): String = when (record.type) {
     RecordType.VET -> listOfNotNull(
         record.vetHospital ?: record.vetDiagnosis,
         record.vetDoctor?.let { "医生 $it" },
+        Fmt.detailTime(record.occurredAt),
+    ).joinToString(" · ")
+
+    RecordType.MOMENT -> listOfNotNull(
+        decodeMomentTags(record.momentTags).takeIf { it.isNotEmpty() }?.joinToString(" · "),
+        record.note?.takeIf { it.isNotBlank() }?.replace('\n', ' ')?.take(40),
+        Fmt.detailTime(record.occurredAt),
+    ).joinToString(" · ")
+
+    RecordType.BRUSH -> listOfNotNull(
+        "刷牙",
+        brushCooperationLabel(record.brushCooperation),
+        Fmt.detailTime(record.occurredAt),
+    ).joinToString(" · ")
+
+    RecordType.WEIGHT -> listOfNotNull(
+        record.weightGrams?.let { "体重 ${Fmt.jin(it)} 斤" },
         Fmt.detailTime(record.occurredAt),
     ).joinToString(" · ")
 

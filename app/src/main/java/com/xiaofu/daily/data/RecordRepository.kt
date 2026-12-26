@@ -14,8 +14,12 @@ import com.xiaofu.daily.data.local.entity.SettingEntity
 import com.xiaofu.daily.data.local.model.BrushCooperationLabels
 import com.xiaofu.daily.data.local.model.DewormKind
 import com.xiaofu.daily.data.local.model.MealKind
+import com.xiaofu.daily.data.local.model.QuickAction
 import com.xiaofu.daily.data.local.model.RecordType
 import com.xiaofu.daily.data.local.model.Severity
+import com.xiaofu.daily.data.local.model.encodeMomentTags
+import com.xiaofu.daily.data.local.model.parseQuickActionOrder
+import com.xiaofu.daily.data.local.model.serializeQuickActionOrder
 import com.xiaofu.daily.sync.DeviceIdentity
 import com.xiaofu.daily.sync.DeviceInfo
 import com.xiaofu.daily.sync.SyncSettingsPolicy
@@ -35,6 +39,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlin.math.max
@@ -135,6 +140,8 @@ object SettingsKeys {
     const val DEWORM_MEDICINE_TAGS = "deworm_medicine_tags"
     const val VACCINE_NAME_TAGS = "vaccine_name_tags"
     const val SNACK_TYPE_TAGS = "snack_type_tags"
+    const val MOMENT_TAGS = "moment_tags"
+    const val QUICK_ACTION_ORDER = "quick_action_order"
 
     // ---- 口腔刷牙 ----
     const val BRUSH_CYCLE_DAYS = "brush_cycle_days"
@@ -148,6 +155,7 @@ private val DefaultNameTags = mapOf(
     SettingsKeys.DEWORM_MEDICINE_TAGS to listOf("海乐妙", "大宠爱", "福来恩", "爱沃克", "博来恩"),
     SettingsKeys.VACCINE_NAME_TAGS to listOf("猫三联", "狂犬疫苗", "妙三多"),
     SettingsKeys.SNACK_TYPE_TAGS to listOf("冻干", "罐头", "猫条", "其他"),
+    SettingsKeys.MOMENT_TAGS to listOf("卖萌", "睡觉", "玩耍", "贴贴", "搞笑", "出门"),
 )
 
 /** 从 settings 行解析各加餐分类的记忆值：份数 1–20、克重 1–200，两项齐全才生效 */
@@ -172,8 +180,8 @@ internal fun parseSnackMemories(rows: List<SettingEntity>): Map<String, SnackDef
     return servings.mapNotNull { (type, count) -> grams[type]?.let { type to SnackDefaults(count, it) } }.toMap()
 }
 
-/** 照片墙条目：异常记录 + 磁盘文件 */
-data class AnomalyPhotoItem(val record: RecordEntity, val file: File)
+/** 照片墙条目：记录 + 磁盘文件 */
+data class GalleryPhotoItem(val record: RecordEntity, val file: File)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecordRepository(
@@ -881,6 +889,36 @@ class RecordRepository(
         return id
     }
 
+    /** 碎碎念：想法（note）与照片至少填一项，可选心情/场景标签快照存 moment_tags */
+    suspend fun saveMoment(
+        note: String?,
+        tags: List<String>,
+        occurredAt: Long,
+        newPhotoUris: List<Uri> = emptyList(),
+        existing: RecordEntity? = null,
+        keepPhotoNames: List<String> = emptyList(),
+    ): Long {
+        val cleanNote = note?.trim()?.ifBlank { null }
+        val importedNames = newPhotoUris.mapNotNull { photoStore.import(it) }
+        val names = keepPhotoNames + importedNames
+        require(cleanNote != null || names.isNotEmpty()) { "想法或照片至少填写一项" }
+        val encodedTags = encodeMomentTags(tags)
+        val id = saveRecordWithPhotos(
+            existing = existing,
+            type = RecordType.MOMENT,
+            occurredAt = occurredAt,
+            photoNames = names,
+        ) { seed ->
+            seed.copy(
+                occurredAt = occurredAt,
+                note = cleanNote,
+                momentTags = encodedTags,
+            )
+        }
+        notifyLocalChange()
+        return id
+    }
+
     suspend fun deleteTag(id: Long) {
         val changed = db.withTransaction {
             val existing = tagDao.getById(id) ?: return@withTransaction false
@@ -905,6 +943,34 @@ class RecordRepository(
 
     suspend fun saveTypeOrder(order: List<RecordType>) {
         putSetting(SettingsKeys.TYPE_ORDER, order.joinToString(",") { it.name })
+    }
+
+    /** 首页快捷与「更多」页 9 项排序（本机独立，实时响应拖拽调整） */
+    fun observeQuickActionOrder(): Flow<List<QuickAction>> =
+        settingsDao.observeAll()
+            .map { rows ->
+                parseQuickActionOrder(rows.firstOrNull { it.key == SettingsKeys.QUICK_ACTION_ORDER }?.value)
+            }
+            .distinctUntilChanged()
+
+    suspend fun saveQuickActionOrder(order: List<QuickAction>) {
+        putSetting(SettingsKeys.QUICK_ACTION_ORDER, serializeQuickActionOrder(order))
+    }
+
+    /** 批量订阅多条记录的照片文件名列表，供时间线碎碎念缩略图条展示 */
+    fun observePhotosByRecordIds(recordIds: List<Long>): Flow<Map<Long, List<String>>> {
+        val distinctIds = recordIds.distinct()
+        if (distinctIds.isEmpty()) return flowOf(emptyMap())
+        val chunks = distinctIds.chunked(500)
+        return if (chunks.size == 1) {
+            photoDao.observeByRecordIds(chunks.first()).map { list ->
+                list.groupBy({ it.recordId }, { it.fileName })
+            }
+        } else {
+            combine(chunks.map { photoDao.observeByRecordIds(it) }) { arrays ->
+                arrays.asList().flatten().groupBy({ it.recordId }, { it.fileName })
+            }
+        }
     }
 
     suspend fun addTag(name: String) {
@@ -954,16 +1020,18 @@ class RecordRepository(
 
     fun photoFile(name: String): File = photoStore.file(name)
 
-    /** 异常照片墙：异常记录的照片按时间倒序展平，磁盘缺失的跳过 */
-    suspend fun anomalyPhotos(): List<AnomalyPhotoItem> = withContext(Dispatchers.IO) {
-        val records = recordDao.getByType(RecordType.ANOMALY)
+    /** 照片墙：所有带照片且未删除的记录按时间倒序展平，磁盘缺失的跳过 */
+    suspend fun galleryPhotos(): List<GalleryPhotoItem> = withContext(Dispatchers.IO) {
+        val records = recordDao.getActiveWithPhotos()
         if (records.isEmpty()) return@withContext emptyList()
-        val grouped = photoDao.getByRecordIds(records.map { it.id }).groupBy { it.recordId }
+        val grouped = records.map { it.id }.chunked(500)
+            .flatMap { photoDao.getByRecordIds(it) }
+            .groupBy { it.recordId }
         records.flatMap { record ->
             grouped[record.id].orEmpty().mapNotNull { photo ->
                 photoFile(photo.fileName)
                     .takeIf { it.isFile }
-                    ?.let { AnomalyPhotoItem(record, it) }
+                    ?.let { GalleryPhotoItem(record, it) }
             }
         }
     }

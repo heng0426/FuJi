@@ -317,6 +317,7 @@ class RoomSyncStore(
         brushCooperation = brushCooperation,
         brushToothpaste = brushToothpaste,
         brushMouthStatus = brushMouthStatus,
+        momentTags = momentTags,
         photos = photos,
     )
 
@@ -354,5 +355,6 @@ class RoomSyncStore(
         brushCooperation = brushCooperation,
         brushToothpaste = brushToothpaste,
         brushMouthStatus = brushMouthStatus,
+        momentTags = momentTags,
     )
 }

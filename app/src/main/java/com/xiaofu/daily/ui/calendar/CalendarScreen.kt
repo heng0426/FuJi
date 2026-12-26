@@ -28,8 +28,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
@@ -73,6 +75,8 @@ import com.xiaofu.daily.data.local.entity.RecordEntity
 import com.xiaofu.daily.data.local.model.MealKind
 import com.xiaofu.daily.data.local.model.RecordType
 import com.xiaofu.daily.ui.components.CardSurface
+import com.xiaofu.daily.ui.components.LocalPhotoViewerHost
+import com.xiaofu.daily.ui.components.ViewerPhoto
 import com.xiaofu.daily.ui.components.bottomBarAwarePadding
 import com.xiaofu.daily.ui.components.RecordRow
 import com.xiaofu.daily.ui.components.appRippleColor
@@ -85,11 +89,13 @@ import com.xiaofu.daily.ui.components.TypeIcon
 import com.xiaofu.daily.ui.editor.EditorTarget
 import com.xiaofu.daily.ui.format.Fmt
 import com.xiaofu.daily.ui.format.parseDateInput
+import com.xiaofu.daily.ui.theme.SnackStyle
 import com.xiaofu.daily.ui.theme.recordStyle
 import com.xiaofu.daily.ui.today.DetailSheet
 import com.xiaofu.daily.ui.today.FoodSheet
 import com.xiaofu.daily.ui.today.TodayViewModel
 import com.xiaofu.daily.ui.today.WaterSheet
+import com.xiaofu.daily.ui.today.recordPhotoHint
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -106,9 +112,11 @@ private data class CreateOption(
 )
 
 private val createOptions = listOf(
+    CreateOption("碎碎念", RecordType.MOMENT),
     CreateOption("喝水", RecordType.WATER),
     CreateOption("主粮", RecordType.FOOD, MealKind.MAIN),
     CreateOption("加餐", RecordType.FOOD, MealKind.SNACK),
+    CreateOption("刷牙", RecordType.BRUSH),
     CreateOption("体重", RecordType.WEIGHT),
     CreateOption("驱虫", RecordType.DEWORM),
     CreateOption("疫苗", RecordType.VACCINE),
@@ -126,9 +134,11 @@ fun CalendarScreen(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
+    val viewerHost = LocalPhotoViewerHost.current
     val month by vm.month.collectAsState()
     val selected by vm.selectedDate.collectAsState()
     val records by vm.monthRecords.collectAsState()
+    val momentPhotos by vm.momentPhotos.collectAsState()
     val dueCards by vm.dueCards.collectAsState()
 
     val scope = rememberCoroutineScope()
@@ -225,10 +235,26 @@ fun CalendarScreen(
             item(key = "selected_rows") {
                 Column {
                     selectedRecords.forEachIndexed { position, record ->
+                        val files = if (record.type == RecordType.MOMENT) {
+                            momentPhotos[record.id].orEmpty().map { vm.photoFile(it) }.filter { it.isFile }
+                        } else {
+                            emptyList()
+                        }
                         RecordRow(
                             record = record,
                             showDivider = position > 0,
                             onClick = { detail = record },
+                            photoFiles = files,
+                            onPhotoClick = if (files.isNotEmpty()) {
+                                { photoIdx ->
+                                    viewerHost?.show(
+                                        photos = files.map { ViewerPhoto(it, recordPhotoHint(record)) },
+                                        initialIndex = photoIdx,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -329,6 +355,8 @@ fun CalendarScreen(
                         foodKind = option.mealKind ?: MealKind.MAIN
                         showFood = true
                     }
+                    option.type == RecordType.MOMENT -> onOpenEditor(EditorTarget.Moment(occurredAtMs = backfillAt))
+                    option.type == RecordType.BRUSH -> onOpenEditor(EditorTarget.Brush(occurredAtMs = backfillAt))
                     option.type == RecordType.WEIGHT -> onOpenEditor(EditorTarget.Weight(occurredAtMs = backfillAt))
                     option.type == RecordType.DEWORM -> onOpenEditor(EditorTarget.Deworm(occurredAtMs = backfillAt))
                     option.type == RecordType.VACCINE -> onOpenEditor(EditorTarget.Vaccine(occurredAtMs = backfillAt))
@@ -432,6 +460,7 @@ fun CalendarScreen(
                     RecordType.VET -> onOpenEditor(EditorTarget.Vet(record))
                     RecordType.ANOMALY -> onOpenEditor(EditorTarget.Anomaly(record))
                     RecordType.BRUSH -> onOpenEditor(EditorTarget.Brush(record))
+                    RecordType.MOMENT -> onOpenEditor(EditorTarget.Moment(record))
                 }
             },
             onDelete = {
@@ -773,6 +802,7 @@ private fun CreateSheet(onDismiss: () -> Unit, onPick: (CreateOption) -> Unit) {
         Column(
             Modifier
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp),
         ) {
@@ -780,7 +810,7 @@ private fun CreateSheet(onDismiss: () -> Unit, onPick: (CreateOption) -> Unit) {
             Text("补记一条", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
             Spacer(Modifier.height(8.dp))
             createOptions.forEachIndexed { index, option ->
-                val style = recordStyle(option.type)
+                val style = if (option.mealKind == MealKind.SNACK) SnackStyle else recordStyle(option.type)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

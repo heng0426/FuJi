@@ -61,6 +61,8 @@ import com.xiaofu.daily.data.local.entity.RecordEntity
 import com.xiaofu.daily.data.local.model.MealKind
 import com.xiaofu.daily.data.local.model.RecordType
 import com.xiaofu.daily.ui.components.CardSurface
+import com.xiaofu.daily.ui.components.LocalPhotoViewerHost
+import com.xiaofu.daily.ui.components.ViewerPhoto
 import com.xiaofu.daily.ui.components.bottomBarAwarePadding
 import com.xiaofu.daily.ui.components.PillChip
 import com.xiaofu.daily.ui.components.RecordRow
@@ -75,6 +77,7 @@ import com.xiaofu.daily.ui.today.DetailSheet
 import com.xiaofu.daily.ui.today.FoodSheet
 import com.xiaofu.daily.ui.today.TodayViewModel
 import com.xiaofu.daily.ui.today.WaterSheet
+import com.xiaofu.daily.ui.today.recordPhotoHint
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -87,6 +90,7 @@ private val typeLabels = mapOf(
     RecordType.ANOMALY to "异常",
     RecordType.VET to "就诊",
     RecordType.BRUSH to "刷牙",
+    RecordType.MOMENT to "碎碎念",
 )
 
 @Composable
@@ -101,8 +105,10 @@ fun RecordsScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val galleryHost = LocalGalleryHost.current
+    val viewerHost = LocalPhotoViewerHost.current
     val filter by vm.filter.collectAsState()
     val records by vm.records.collectAsState()
+    val momentPhotos by vm.momentPhotos.collectAsState()
     val dueCards by vm.dueCards.collectAsState()
     val typeOrder by vm.typeOrder.collectAsState()
     val hasMore by vm.hasMore.collectAsState()
@@ -203,7 +209,7 @@ fun RecordsScreen(
                 RoundIconButton(
                     R.drawable.ic_ms_image,
                     onClick = { galleryHost?.show() },
-                    contentDescription = "异常照片墙",
+                    contentDescription = "照片墙",
                 )
             }
         }
@@ -319,6 +325,11 @@ fun RecordsScreen(
                 item(key = "rows_$date") {
                     Column {
                         dayRecords.forEachIndexed { position, record ->
+                            val files = if (record.type == RecordType.MOMENT) {
+                                momentPhotos[record.id].orEmpty().map { vm.photoFile(it) }.filter { it.isFile }
+                            } else {
+                                emptyList()
+                            }
                             RecordRow(
                                 record = record,
                                 showDivider = position > 0,
@@ -339,6 +350,17 @@ fun RecordsScreen(
                                 },
                                 selectionMode = selecting,
                                 selected = record.id in selectedIds,
+                                photoFiles = files,
+                                onPhotoClick = if (files.isNotEmpty()) {
+                                    { photoIdx ->
+                                        viewerHost?.show(
+                                            photos = files.map { ViewerPhoto(it, recordPhotoHint(record)) },
+                                            initialIndex = photoIdx,
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                             )
                         }
                     }
@@ -478,6 +500,7 @@ fun RecordsScreen(
                     RecordType.VET -> onOpenEditor(EditorTarget.Vet(record))
                     RecordType.ANOMALY -> onOpenEditor(EditorTarget.Anomaly(record))
                     RecordType.BRUSH -> onOpenEditor(EditorTarget.Brush(record))
+                    RecordType.MOMENT -> onOpenEditor(EditorTarget.Moment(record))
                 }
             },
             onDelete = {

@@ -7,6 +7,7 @@ import com.xiaofu.daily.AppContainer
 import com.xiaofu.daily.data.DueCard
 import com.xiaofu.daily.data.RecordRepository
 import com.xiaofu.daily.data.local.entity.RecordEntity
+import com.xiaofu.daily.data.local.model.RecordType
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -14,7 +15,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -38,6 +41,15 @@ class CalendarViewModel(private val repo: RecordRepository) : ViewModel() {
 
     val dueCards: StateFlow<List<DueCard>> = repo.observeDueCards()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** 当前可见月份窗口内碎碎念的照片文件名映射 */
+    val momentPhotos: StateFlow<Map<Long, List<String>>> = monthRecords
+        .map { list -> list.filter { it.type == RecordType.MOMENT }.map { it.id } }
+        .distinctUntilChanged()
+        .flatMapLatest { ids -> repo.observePhotosByRecordIds(ids) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun photoFile(name: String) = repo.photoFile(name)
 
     suspend fun recordById(id: Long): RecordEntity? = repo.recordById(id)
 

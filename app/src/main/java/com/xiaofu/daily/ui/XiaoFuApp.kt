@@ -83,11 +83,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xiaofu.daily.AppContainer
 import com.xiaofu.daily.R
 import com.xiaofu.daily.data.local.entity.RecordEntity
+import com.xiaofu.daily.data.local.model.QuickAction
 import com.xiaofu.daily.ui.brush.BrushScreen
+import com.xiaofu.daily.ui.more.MoreScreen
 import com.xiaofu.daily.ui.sync.SyncScreen
 import com.xiaofu.daily.ui.editor.AnomalyEditor
 import com.xiaofu.daily.ui.editor.DewormEditor
 import com.xiaofu.daily.ui.editor.EditorTarget
+import com.xiaofu.daily.ui.editor.MomentEditor
 import com.xiaofu.daily.ui.editor.VaccineEditor
 import com.xiaofu.daily.ui.editor.BrushEditor
 import com.xiaofu.daily.ui.editor.VetEditor
@@ -136,6 +139,8 @@ fun XiaoFuApp() {
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
     // 口腔护理模块页；编辑表单在其上叠加，关掉表单回到模块页
     var showBrush by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
+    var pendingTodaySheet by remember { mutableStateOf<QuickAction?>(null) }
     var showSync by remember { mutableStateOf(false) }
     // 模块页是否由「记录刷牙」推进而来（是则模块页压在填写页之上，返回先回填写页）
     var brushOnTop by remember { mutableStateOf(false) }
@@ -262,7 +267,7 @@ fun XiaoFuApp() {
                     },
                 ),
         ) {
-        if (current == null && !showBrush) {
+        if (current == null && !showBrush && !showMore) {
             Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier
@@ -298,6 +303,9 @@ fun XiaoFuApp() {
                             brushOnTop = false
                             showBrush = true
                         },
+                        onOpenMore = { showMore = true },
+                        pendingSheetAction = pendingTodaySheet,
+                        onPendingSheetHandled = { pendingTodaySheet = null },
                         onDeleteRecord = onDelete,
                         onMessage = onMessage,
                         modifier = Modifier.padding(innerPadding),
@@ -338,6 +346,30 @@ fun XiaoFuApp() {
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
+        } else if (current == null && !showBrush && showMore) {
+            MoreScreen(
+                vm = vm,
+                onBack = { showMore = false },
+                onOpenAction = { action ->
+                    showMore = false
+                    when (action) {
+                        QuickAction.WATER, QuickAction.MAIN_FOOD, QuickAction.SNACK -> {
+                            pendingTodaySheet = action
+                        }
+                        QuickAction.BRUSH -> editor = EditorTarget.Brush()
+                        QuickAction.WEIGHT -> editor = EditorTarget.Weight()
+                        QuickAction.DEWORM -> editor = EditorTarget.Deworm()
+                        QuickAction.VACCINE -> editor = EditorTarget.Vaccine()
+                        QuickAction.VET -> editor = EditorTarget.Vet()
+                        QuickAction.ANOMALY -> editor = EditorTarget.Anomaly()
+                    }
+                },
+                onOpenBrush = {
+                    showMore = false
+                    brushOnTop = false
+                    showBrush = true
+                },
+            )
         } else if (current != null && showBrush && brushOnTop) {
             // 口腔护理页由填写页正向推入：填写页留在下层（继续组合，返回时输入与照片不丢），
             // 模块页铺在上面，返回键先回填写页
@@ -755,5 +787,6 @@ private fun EditorHost(
             onOpenModule = onOpenModule,
             onSaved = onBrushSaved,
         )
+        is EditorTarget.Moment -> MomentEditor(vm, target.record, target.occurredAtMs, onClose)
     }
 }

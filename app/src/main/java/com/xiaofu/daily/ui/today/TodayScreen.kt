@@ -62,10 +62,13 @@ import com.xiaofu.daily.data.DaySummary
 import com.xiaofu.daily.data.DueInfo
 import com.xiaofu.daily.data.local.entity.RecordEntity
 import com.xiaofu.daily.data.local.model.MealKind
+import com.xiaofu.daily.data.local.model.QuickAction
 import com.xiaofu.daily.data.local.model.RecordType
 import com.xiaofu.daily.ui.components.CardSurface
 import com.xiaofu.daily.ui.components.CircleTypeIcon
 import com.xiaofu.daily.ui.components.DayGroupHeader
+import com.xiaofu.daily.ui.components.LocalPhotoViewerHost
+import com.xiaofu.daily.ui.components.ViewerPhoto
 import com.xiaofu.daily.ui.components.bottomBarAwarePadding
 import com.xiaofu.daily.ui.components.RecordRow
 import com.xiaofu.daily.ui.components.RoundIconButton
@@ -73,6 +76,7 @@ import com.xiaofu.daily.ui.components.SelectionTopBar
 import com.xiaofu.daily.ui.components.TypeIcon
 import com.xiaofu.daily.ui.editor.EditorTarget
 import com.xiaofu.daily.ui.format.Fmt
+import com.xiaofu.daily.ui.more.quickActionMeta
 import com.xiaofu.daily.ui.theme.SnackStyle
 import com.xiaofu.daily.ui.theme.LocalAppDarkTheme
 import com.xiaofu.daily.ui.theme.recordStyle
@@ -86,6 +90,9 @@ fun TodayScreen(
     vm: TodayViewModel,
     onOpenEditor: (EditorTarget) -> Unit,
     onOpenBrush: () -> Unit = {},
+    onOpenMore: () -> Unit = {},
+    pendingSheetAction: QuickAction? = null,
+    onPendingSheetHandled: () -> Unit = {},
     onDeleteRecord: (RecordEntity) -> Unit,
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -94,8 +101,11 @@ fun TodayScreen(
     val due by vm.due.collectAsState()
     val chart by vm.chart.collectAsState()
     val records by vm.records.collectAsState()
+    val quickActions by vm.quickActions.collectAsState()
+    val momentPhotos by vm.momentPhotos.collectAsState()
     val hasMore by vm.hasMore.collectAsState()
     val cs = MaterialTheme.colorScheme
+    val viewerHost = LocalPhotoViewerHost.current
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -112,12 +122,44 @@ fun TodayScreen(
     var showFood by remember { mutableStateOf(false) }
     var foodEditing by remember { mutableStateOf<RecordEntity?>(null) }
     var foodKind by remember { mutableStateOf(MealKind.MAIN) }
-    var showMore by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<RecordEntity?>(null) }
     var selecting by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<Long>()) }
     var confirmDeleteSelected by remember { mutableStateOf(false) }
     var showChart by remember { mutableStateOf(WeekChartPreference.read(context)) }
+
+    val dispatchQuickAction: (QuickAction) -> Unit = { action ->
+        when (action) {
+            QuickAction.WATER -> {
+                scope.launch { lastWater = vm.lastWaterMl() }
+                waterEditing = null
+                showWater = true
+            }
+            QuickAction.MAIN_FOOD -> {
+                foodEditing = null
+                foodKind = MealKind.MAIN
+                showFood = true
+            }
+            QuickAction.SNACK -> {
+                foodEditing = null
+                foodKind = MealKind.SNACK
+                showFood = true
+            }
+            QuickAction.BRUSH -> onOpenEditor(EditorTarget.Brush())
+            QuickAction.WEIGHT -> onOpenEditor(EditorTarget.Weight())
+            QuickAction.DEWORM -> onOpenEditor(EditorTarget.Deworm())
+            QuickAction.VACCINE -> onOpenEditor(EditorTarget.Vaccine())
+            QuickAction.VET -> onOpenEditor(EditorTarget.Vet())
+            QuickAction.ANOMALY -> onOpenEditor(EditorTarget.Anomaly())
+        }
+    }
+
+    LaunchedEffect(pendingSheetAction) {
+        if (pendingSheetAction != null) {
+            dispatchQuickAction(pendingSheetAction)
+            onPendingSheetHandled()
+        }
+    }
 
     LaunchedEffect(Unit) {
         lastWater = vm.lastWaterMl()
@@ -184,21 +226,15 @@ fun TodayScreen(
             OverviewCard(summary = summary, onWeightClick = { onOpenEditor(EditorTarget.Weight()) })
         }
         due?.let { info -> item(key = "due") { DueBar(info) } }
+        item(key = "moment_bar") {
+            MomentEntryBar(onClick = { onOpenEditor(EditorTarget.Moment()) })
+        }
         item(key = "quick") {
             QuickActions(
-                onWater = {
-                    scope.launch { lastWater = vm.lastWaterMl() }
-                    waterEditing = null
-                    showWater = true
-                },
-                onBrush = { onOpenEditor(EditorTarget.Brush()) },
+                pinnedActions = quickActions.take(3),
+                onAction = dispatchQuickAction,
                 onBrushManage = onOpenBrush,
-                onSnack = {
-                    foodEditing = null
-                    foodKind = MealKind.SNACK
-                    showFood = true
-                },
-                onMore = { showMore = true },
+                onMore = onOpenMore,
             )
         }
         if (showChart) {
@@ -216,6 +252,11 @@ fun TodayScreen(
             item(key = "rows_$date") {
                 Column {
                     dayRecords.forEachIndexed { position, record ->
+                        val files = if (record.type == RecordType.MOMENT) {
+                            momentPhotos[record.id].orEmpty().map { vm.photoFile(it) }.filter { it.isFile }
+                        } else {
+                            emptyList()
+                        }
                         RecordRow(
                             record = record,
                             showDivider = position > 0,
@@ -236,6 +277,17 @@ fun TodayScreen(
                             },
                             selectionMode = selecting,
                             selected = record.id in selectedIds,
+                            photoFiles = files,
+                            onPhotoClick = if (files.isNotEmpty()) {
+                                { photoIdx ->
+                                    viewerHost?.show(
+                                        photos = files.map { ViewerPhoto(it, recordPhotoHint(record)) },
+                                        initialIndex = photoIdx,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -330,22 +382,6 @@ fun TodayScreen(
         )
     }
 
-    if (showMore) {
-        MoreSheet(
-            onDismiss = { showMore = false },
-            onPick = { target ->
-                showMore = false
-                onOpenEditor(target)
-            },
-            onOpenFeed = {
-                showMore = false
-                foodEditing = null
-                foodKind = MealKind.MAIN
-                showFood = true
-            },
-        )
-    }
-
     if (confirmDeleteSelected) {
         val count = selectedIds.size
         AlertDialog(
@@ -395,6 +431,7 @@ fun TodayScreen(
                     RecordType.VET -> onOpenEditor(EditorTarget.Vet(record))
                     RecordType.ANOMALY -> onOpenEditor(EditorTarget.Anomaly(record))
                     RecordType.BRUSH -> onOpenEditor(EditorTarget.Brush(record))
+                    RecordType.MOMENT -> onOpenEditor(EditorTarget.Moment(record))
                 }
             },
             onDelete = {
@@ -562,50 +599,72 @@ private fun DueBar(info: DueInfo) {
     }
 }
 
+@Composable
+private fun MomentEntryBar(onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val style = recordStyle(RecordType.MOMENT)
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clip(shape)
+            .background(cs.surface)
+            .border(1.dp, cs.outline, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TypeIcon(style.iconRes, style.fg, style.bg, size = 34.dp, iconSize = 18.dp, radius = 11.dp)
+        Text(
+            "碎碎念",
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = cs.onSurface,
+            modifier = Modifier.weight(1f).padding(start = 12.dp),
+        )
+        Icon(
+            painterResource(R.drawable.ic_ms_photo_camera),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = cs.onSurfaceVariant.copy(alpha = 0.7f),
+        )
+        Icon(
+            painterResource(R.drawable.ic_ms_chevron_right),
+            contentDescription = null,
+            modifier = Modifier.padding(start = 6.dp).size(17.dp),
+            tint = cs.onSurfaceVariant.copy(alpha = 0.75f),
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QuickActions(
-    onWater: () -> Unit,
-    onBrush: () -> Unit,
+    pinnedActions: List<QuickAction>,
+    onAction: (QuickAction) -> Unit,
     onBrushManage: () -> Unit,
-    onSnack: () -> Unit,
     onMore: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val accent = if (LocalAppDarkTheme.current) cs.primary else Color(0xFFB5501A)
     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        QuickTile(
-            iconRes = R.drawable.ic_ms_water_drop,
-            label = "喝水",
-            modifier = Modifier.weight(1f),
-            background = cs.primary,
-            contentColor = cs.onPrimary,
-            iconColor = cs.onPrimary,
-            bordered = false,
-            onClick = onWater,
-        )
-        QuickTile(
-            iconRes = R.drawable.ic_ms_dentistry,
-            label = "刷牙",
-            modifier = Modifier.weight(1f),
-            background = cs.surface,
-            contentColor = cs.onSurface,
-            iconColor = accent,
-            bordered = true,
-            onClick = onBrush,
-            // 长按进「口腔护理」模块页：周期、提醒、统计与历史都在那里
-            onLongClick = onBrushManage,
-        )
-        QuickTile(
-            iconRes = R.drawable.ic_ms_cookie,
-            label = "加餐",
-            modifier = Modifier.weight(1f),
-            background = cs.surface,
-            contentColor = cs.onSurface,
-            iconColor = accent,
-            bordered = true,
-            onClick = onSnack,
-        )
+        pinnedActions.forEachIndexed { index, action ->
+            val meta = quickActionMeta(action)
+            val primarySlot = index == 0
+            QuickTile(
+                iconRes = meta.style.iconRes,
+                label = meta.title,
+                modifier = Modifier.weight(1f),
+                background = if (primarySlot) cs.primary else cs.surface,
+                contentColor = if (primarySlot) cs.onPrimary else cs.onSurface,
+                iconColor = if (primarySlot) cs.onPrimary else accent,
+                bordered = !primarySlot,
+                onClick = { onAction(action) },
+                // 刷牙在首页前 3 时保留长按进「口腔护理」模块页
+                onLongClick = if (action == QuickAction.BRUSH) onBrushManage else null,
+            )
+        }
         QuickTile(
             iconRes = R.drawable.ic_ms_add,
             label = "更多",
@@ -668,7 +727,7 @@ private fun EmptyTimeline() {
     CardSurface(contentPadding = 16.dp) {
         Text("今天还没有记录", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         Text(
-            "点上面的「喝水」或「加餐」，3 秒记一笔",
+            "点上面的快捷按钮或「碎碎念」，3 秒记一笔",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),

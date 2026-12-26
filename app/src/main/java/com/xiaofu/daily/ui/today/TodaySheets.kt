@@ -1,7 +1,6 @@
 package com.xiaofu.daily.ui.today
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -52,7 +51,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -73,10 +71,13 @@ import com.xiaofu.daily.ui.components.CustomTagDialog
 import com.xiaofu.daily.ui.components.DateTimePickerDialog
 import com.xiaofu.daily.ui.components.FormLabel
 import com.xiaofu.daily.ui.components.LocalPhotoViewerHost
+import com.xiaofu.daily.ui.components.MotionPhotoBadge
+import com.xiaofu.daily.ui.components.MotionPhotoCache
 import com.xiaofu.daily.ui.components.NoteFieldBox
 import com.xiaofu.daily.ui.components.PickerRow
 import com.xiaofu.daily.ui.components.PillChip
 import com.xiaofu.daily.ui.components.ViewerPhoto
+import com.xiaofu.daily.ui.components.decodePhotoBitmap
 import com.xiaofu.daily.ui.components.PrimaryButton
 import com.xiaofu.daily.ui.components.SecondaryButton
 import com.xiaofu.daily.ui.components.SegmentedRow
@@ -953,12 +954,10 @@ private fun RecordPhotoStrip(photos: List<File>, onPhotoClick: (Int) -> Unit) {
 private fun RecordThumb(file: File, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val bitmap by produceState<ImageBitmap?>(initialValue = null, file.path) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 4 })
-                    ?.asImageBitmap()
-            }.getOrNull()
-        }
+        value = withContext(Dispatchers.IO) { decodePhotoBitmap(file, maxSide = 320) }
+    }
+    val isMotion by produceState(initialValue = false, file.path) {
+        value = withContext(Dispatchers.IO) { MotionPhotoCache.isMotionPhoto(file) }
     }
     Box(
         Modifier
@@ -969,6 +968,12 @@ private fun RecordThumb(file: File, onClick: () -> Unit) {
     ) {
         if (bitmap != null) {
             Image(bitmap!!, contentDescription = "预览照片", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        if (isMotion) {
+            MotionPhotoBadge(
+                compact = true,
+                modifier = Modifier.align(Alignment.TopStart).padding(5.dp),
+            )
         }
     }
 }

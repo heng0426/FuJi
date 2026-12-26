@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -59,7 +58,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -75,6 +73,7 @@ import com.xiaofu.daily.ui.backup.BackupSection
 import com.xiaofu.daily.ui.components.CardSurface
 import com.xiaofu.daily.ui.components.LocalPhotoViewerHost
 import com.xiaofu.daily.ui.components.ViewerPhoto
+import com.xiaofu.daily.ui.components.decodePhotoBitmap
 import com.xiaofu.daily.ui.components.bottomBarAwarePadding
 import com.xiaofu.daily.ui.components.PillChip
 import com.xiaofu.daily.ui.components.PrimaryButton
@@ -728,20 +727,11 @@ private fun ProfileAvatar(
     val context = LocalContext.current
     val bitmap by produceState<ImageBitmap?>(initialValue = null, photoFile, pickedUri) {
         value = withContext(Dispatchers.IO) {
-            runCatching {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                val bmp = when {
-                    pickedUri != null -> context.contentResolver.openInputStream(pickedUri)?.use {
-                        BitmapFactory.decodeStream(it, null, opts)
-                    }
-                    photoFile != null -> BitmapFactory.decodeFile(
-                        File(context.filesDir, "photos/$photoFile").path,
-                        opts,
-                    )
-                    else -> null
-                }
-                bmp?.asImageBitmap()
-            }.getOrNull()
+            when {
+                pickedUri != null -> decodePhotoBitmap(context, pickedUri, maxSide = 320)
+                photoFile != null -> decodePhotoBitmap(File(context.filesDir, "photos/$photoFile"), maxSide = 320)
+                else -> null
+            }
         }
     }
     Box(

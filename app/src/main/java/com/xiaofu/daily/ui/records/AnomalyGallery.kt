@@ -1,6 +1,5 @@
 package com.xiaofu.daily.ui.records
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -47,9 +45,12 @@ import com.xiaofu.daily.data.GalleryPhotoItem
 import com.xiaofu.daily.data.local.entity.RecordEntity
 import com.xiaofu.daily.data.local.model.RecordType
 import com.xiaofu.daily.ui.components.LocalPhotoViewerHost
+import com.xiaofu.daily.ui.components.MotionPhotoBadge
+import com.xiaofu.daily.ui.components.MotionPhotoCache
 import com.xiaofu.daily.ui.components.RoundIconButton
 import com.xiaofu.daily.ui.components.SegmentedRow
 import com.xiaofu.daily.ui.components.ViewerPhoto
+import com.xiaofu.daily.ui.components.decodePhotoBitmap
 import com.xiaofu.daily.ui.format.Fmt
 import com.xiaofu.daily.ui.today.recordPhotoHint
 import kotlinx.coroutines.Dispatchers
@@ -212,14 +213,10 @@ fun AnomalyGalleryOverlay(
 private fun GalleryTile(item: GalleryPhotoItem, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val bitmap by produceState<ImageBitmap?>(initialValue = null, item.file.path) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                BitmapFactory.decodeFile(
-                    item.file.path,
-                    BitmapFactory.Options().apply { inSampleSize = 8 },
-                )?.asImageBitmap()
-            }.getOrNull()
-        }
+        value = withContext(Dispatchers.IO) { decodePhotoBitmap(item.file, maxSide = 480) }
+    }
+    val isMotion by produceState(initialValue = false, item.file.path) {
+        value = withContext(Dispatchers.IO) { MotionPhotoCache.isMotionPhoto(item.file) }
     }
     Box(
         Modifier
@@ -234,6 +231,11 @@ private fun GalleryTile(item: GalleryPhotoItem, onClick: () -> Unit) {
                 contentDescription = "${Fmt.monthDayOf(item.record.occurredAt)} 照片",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
+            )
+        }
+        if (isMotion) {
+            MotionPhotoBadge(
+                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
             )
         }
         Text(
